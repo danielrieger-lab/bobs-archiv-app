@@ -28,6 +28,9 @@ jobs:
       - name: Install JS dependencies
         run: npm ci
 
+      - name: Check JS bundle (zeigt Import-/Syntaxfehler frueh und lesbar)
+        run: npx expo export --platform ios
+
       - name: Generate native iOS project (Expo prebuild)
         run: npx expo prebuild --platform ios
 
@@ -45,7 +48,15 @@ jobs:
             -archivePath build/App.xcarchive \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGN_IDENTITY="" 2>&1 | tee build.log
+
+      - name: Show errors (nur bei Fehlschlag)
+        if: failure()
+        run: |
+          echo "===== Zeilen mit Fehlern ====="
+          grep -n -E "(^|[ :])error:|Error:|Unable to resolve|SyntaxError|ENOENT|not found|Command .* failed" build.log | tail -n 60 || true
+          echo "===== Ausgabe der Bundle-Phase ====="
+          grep -n -A60 "PhaseScriptExecution Bundle" build.log | head -n 150 || true
 
       - name: Package .ipa
         run: |
