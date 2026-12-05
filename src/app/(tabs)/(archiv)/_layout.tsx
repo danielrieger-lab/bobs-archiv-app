@@ -9,6 +9,7 @@ export default function ArchivLayout() {
     <Stack screenOptions={{ ...headerOptions, contentStyle: { backgroundColor: colors.background } }}>
       <Stack.Screen name="index" options={{ title: 'Bobs Archiv' }} />
       <Stack.Screen name="episode/[id]" options={{ title: 'Bewertung' }} />
+      <Stack.Screen name="import" options={{ title: 'Bewertungen importieren' }} />
     </Stack>
   );
 }

@@ -139,13 +139,18 @@ export default function EpisodeList() {
       <Stack.Screen
         options={{
           headerRight: () => (
-            <Pressable
-              onPress={() => {
-                void signOutLocal();
-              }}
-            >
-              <Text style={styles.signOut}>Abmelden</Text>
-            </Pressable>
+            <View style={styles.headerButtons}>
+              <Pressable onPress={() => router.push('/import')}>
+                <Text style={styles.headerLink}>Import</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  void signOutLocal();
+                }}
+              >
+                <Text style={styles.headerLink}>Abmelden</Text>
+              </Pressable>
+            </View>
           ),
         }}
       />
@@ -225,7 +230,8 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   cover: { flex: 1, borderRadius: 8, backgroundColor: colors.surfaceAlt },
-  signOut: { color: colors.accentText, fontSize: 16 },
+  headerButtons: { flexDirection: 'row', gap: 18 },
+  headerLink: { color: colors.accentText, fontSize: 16 },
   offlineBox: { marginHorizontal: 12, marginBottom: 6, padding: 12, borderRadius: 8, backgroundColor: colors.warnBg, gap: 6 },
   offlineText: { color: colors.warnText, fontSize: 15 },
   errorBox: { marginHorizontal: 12, marginBottom: 6, padding: 12, borderRadius: 8, backgroundColor: colors.dangerBg, gap: 6 },

@@ -30,12 +30,12 @@ import { supabase } from '@/lib/supabase';
 // Skala 0-5 (0 = noch nicht bewertet). Die Skalen für Nostalgie und Gruselfaktor
 // aus der PWA sind noch nicht geklärt, hier vorerst ebenfalls 0-5.
 const SCORES = [
-  { key: 'atmosphere', label: 'Atmosphäre' },
-  { key: 'story', label: 'Story' },
-  { key: 'character_dynamics', label: 'Charakterdynamik' },
-  { key: 'replay_value', label: 'Wiederhörenswert' },
-  { key: 'nostalgia', label: 'Nostalgie' },
-  { key: 'scariness', label: 'Gruselfaktor' },
+  { key: 'atmosphere', label: 'Atmosphäre', noteKey: 'atmosphaere' },
+  { key: 'story', label: 'Story', noteKey: 'story' },
+  { key: 'character_dynamics', label: 'Charakterdynamik', noteKey: 'charakterdynamik' },
+  { key: 'replay_value', label: 'Wiederhörenswert', noteKey: 'wiederhoerenswert' },
+  { key: 'nostalgia', label: 'Nostalgie', noteKey: 'nostalgie' },
+  { key: 'scariness', label: 'Gruselfaktor', noteKey: 'gruselfaktor' },
 ] as const;
 
 type ScoreKey = (typeof SCORES)[number]['key'];
@@ -106,6 +106,7 @@ type OtherRating = {
   firstHeard: string;
   ratedOn: string;
   ratedTime: string;
+  notes: Record<string, string>;
 };
 
 type Comment = {
@@ -126,6 +127,16 @@ function friendly(message: string): string {
   return isNetworkError(message)
     ? 'Keine Verbindung zum Server. Prüfe dein Internet und versuche es erneut.'
     : message;
+}
+
+// Notizen je Kategorie als einfache Liste "Schlüssel -> Text" (nur Texte, ungültige Werte werden ignoriert).
+function notesFrom(raw: unknown): Record<string, string> {
+  if (typeof raw !== 'object' || raw === null) return {};
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === 'string' && value.trim() !== '') out[key] = value;
+  }
+  return out;
 }
 
 function mapOtherRating(r: Row): OtherRating {
@@ -149,6 +160,7 @@ function mapOtherRating(r: Row): OtherRating {
     firstHeard: (r.first_heard_on as string) ?? '',
     ratedOn: (r.rated_on as string) ?? '',
     ratedTime: r.rated_time ? shortTime(r.rated_time as string) : '',
+    notes: notesFrom(r.notes),
   };
 }
 
@@ -186,6 +198,7 @@ export default function EpisodeDetail() {
   const [ratedOn, setRatedOn] = useState('');
   const [ratedTime, setRatedTime] = useState('');
   const [hasRating, setHasRating] = useState(false);
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [userId, setUserId] = useState('');
   const [others, setOthers] = useState<OtherRating[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -217,6 +230,7 @@ export default function EpisodeDetail() {
     setFirstHeard(r.first_heard_on ?? '');
     setRatedOn(r.rated_on ?? '');
     setRatedTime(r.rated_time ? shortTime(r.rated_time as string) : '');
+    setNotes(notesFrom(r.notes));
     setHasRating(true);
   }, []);
 
@@ -325,6 +339,9 @@ export default function EpisodeDetail() {
       heard_in_bobcast: bobcast,
       play_count: playCount,
       first_heard_on: firstHeard || null,
+      notes: Object.fromEntries(
+        SCORES.map(({ noteKey }) => [noteKey, (notes[noteKey] ?? '').trim()] as const).filter(([, text]) => text !== ''),
+      ),
     };
     // Nur bei einer NEUEN Bewertung: Zeitpunkt festhalten.
     // Datum = "zuerst gehört am", falls gesetzt, sonst heute; Uhrzeit = jetzt (Stunden:Minuten).
@@ -499,7 +516,7 @@ export default function EpisodeDetail() {
         </Pressable>
       )}
 
-      {SCORES.map(({ key, label }) => (
+      {SCORES.map(({ key, label, noteKey }) => (
         <View key={key} style={styles.scoreBlock}>
           <Text style={styles.label}>{label}</Text>
           <View style={styles.scoreRow}>
@@ -513,6 +530,13 @@ export default function EpisodeDetail() {
               </Pressable>
             ))}
           </View>
+          <TextInput
+            style={[styles.input, styles.noteInput]}
+            value={notes[noteKey] ?? ''}
+            onChangeText={(text) => setNotes((current) => ({ ...current, [noteKey]: text }))}
+            placeholder="Notiz …"
+            multiline
+          />
         </View>
       ))}
 
@@ -563,6 +587,12 @@ export default function EpisodeDetail() {
                 </View>
               ))}
             </View>
+            {SCORES.filter(({ noteKey }) => o.notes[noteKey]).map(({ key, label, noteKey }) => (
+              <Text key={`note-${key}`} style={styles.cardLine}>
+                <Text style={styles.noteLabel}>{label}: </Text>
+                {o.notes[noteKey]}
+              </Text>
+            ))}
             {o.favorite ? <Text style={styles.cardLine}>Lieblingscharakter: {o.favorite}</Text> : null}
             {o.mostHated ? <Text style={styles.cardLine}>Meistgehasster Charakter: {o.mostHated}</Text> : null}
             {o.playCount > 0 || o.firstHeard || o.bobcast ? (
@@ -633,6 +663,8 @@ const styles = StyleSheet.create({
   dotText: { fontSize: 16, color: colors.textSoft },
   dotTextActive: { color: '#fff', fontWeight: '700' },
   input: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: 10, padding: 10, fontSize: 16 },
+  noteInput: { minHeight: 44, fontSize: 15, textAlignVertical: 'top' },
+  noteLabel: { color: colors.accentText, fontWeight: '700' },
   switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 },
   button: { backgroundColor: colors.accent, borderRadius: 10, padding: 14, alignItems: 'center', marginTop: 12 },
   buttonText: { color: '#fff', fontSize: 16, fontWeight: '600' },
