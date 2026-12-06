@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { Text, TextInput } from '@/components/Themed';
-import { colors } from '@/lib/theme';
+import { colors, FLOATING_BAR_CLEARANCE } from '@/lib/theme';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -104,6 +104,7 @@ type OtherRating = {
   bobcast: boolean;
   playCount: number;
   firstHeard: string;
+  lastHeard: string;
   ratedOn: string;
   ratedTime: string;
   notes: Record<string, string>;
@@ -158,6 +159,7 @@ function mapOtherRating(r: Row): OtherRating {
     bobcast: r.heard_in_bobcast === true,
     playCount: Number(r.play_count) || 0,
     firstHeard: (r.first_heard_on as string) ?? '',
+    lastHeard: (r.last_heard_on as string) ?? '',
     ratedOn: (r.rated_on as string) ?? '',
     ratedTime: r.rated_time ? shortTime(r.rated_time as string) : '',
     notes: notesFrom(r.notes),
@@ -180,6 +182,36 @@ function formatDate(iso: string): string {
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+// Datumsauswahl mit "Datum festlegen" und "Datum entfernen" (für "zuerst" und "zuletzt gehört am").
+function DateField({ label, value, onChange }: { label: string; value: string; onChange: (iso: string) => void }) {
+  return (
+    <>
+      <Text style={styles.label}>{label}</Text>
+      {value ? (
+        <View style={styles.dateRow}>
+          <DateTimePicker
+            value={fromIsoDate(value)}
+            mode="date"
+            display="compact"
+            themeVariant="dark"
+            maximumDate={new Date()}
+            onChange={(event: DateTimePickerEvent, date?: Date) => {
+              if (event.type === 'set' && date) onChange(toIsoDate(date));
+            }}
+          />
+          <Pressable onPress={() => onChange('')}>
+            <Text style={styles.deleteLink}>Datum entfernen</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <Pressable style={styles.secondaryButton} onPress={() => onChange(todayIso())}>
+          <Text style={styles.secondaryText}>Datum festlegen</Text>
+        </Pressable>
+      )}
+    </>
+  );
+}
+
 export default function EpisodeDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -195,6 +227,7 @@ export default function EpisodeDetail() {
   const [bobcast, setBobcast] = useState(false);
   const [playCount, setPlayCount] = useState(0);
   const [firstHeard, setFirstHeard] = useState('');
+  const [lastHeard, setLastHeard] = useState('');
   const [ratedOn, setRatedOn] = useState('');
   const [ratedTime, setRatedTime] = useState('');
   const [hasRating, setHasRating] = useState(false);
@@ -228,6 +261,7 @@ export default function EpisodeDetail() {
     setBobcast(r.heard_in_bobcast === true);
     setPlayCount(Number(r.play_count) || 0);
     setFirstHeard(r.first_heard_on ?? '');
+    setLastHeard(r.last_heard_on ?? '');
     setRatedOn(r.rated_on ?? '');
     setRatedTime(r.rated_time ? shortTime(r.rated_time as string) : '');
     setNotes(notesFrom(r.notes));
@@ -321,10 +355,6 @@ export default function EpisodeDetail() {
     };
   }, [id, applyMine]);
 
-  const onDateChange = (event: DateTimePickerEvent, date?: Date) => {
-    if (event.type === 'set' && date) setFirstHeard(toIsoDate(date));
-  };
-
   const save = async () => {
     if (!id) return;
     setSaving(true);
@@ -339,6 +369,7 @@ export default function EpisodeDetail() {
       heard_in_bobcast: bobcast,
       play_count: playCount,
       first_heard_on: firstHeard || null,
+      last_heard_on: lastHeard || null,
       notes: Object.fromEntries(
         SCORES.map(({ noteKey }) => [noteKey, (notes[noteKey] ?? '').trim()] as const).filter(([, text]) => text !== ''),
       ),
@@ -490,31 +521,17 @@ export default function EpisodeDetail() {
           <Text style={styles.stepText}>−</Text>
         </Pressable>
         <Text style={styles.stepValue}>{playCount}</Text>
-        <Pressable style={styles.stepButton} onPress={() => setPlayCount((n) => n + 1)}>
+        <Pressable style={styles.stepButton} onPress={() => {
+            setPlayCount((n) => n + 1);
+            setLastHeard(todayIso()); // erneutes Hören: zuletzt gehört = heute
+          }}>
           <Text style={styles.stepText}>+</Text>
         </Pressable>
       </View>
 
-      <Text style={styles.label}>Zuerst gehört am</Text>
-      {firstHeard ? (
-        <View style={styles.dateRow}>
-          <DateTimePicker
-            value={fromIsoDate(firstHeard)}
-            mode="date"
-            display="compact"
-            themeVariant="dark"
-            maximumDate={new Date()}
-            onChange={onDateChange}
-          />
-          <Pressable onPress={() => setFirstHeard('')}>
-            <Text style={styles.deleteLink}>Datum entfernen</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <Pressable style={styles.secondaryButton} onPress={() => setFirstHeard(todayIso())}>
-          <Text style={styles.secondaryText}>Datum festlegen</Text>
-        </Pressable>
-      )}
+      <DateField label="Zuerst gehört am" value={firstHeard} onChange={setFirstHeard} />
+      <DateField label="Zuletzt gehört am" value={lastHeard} onChange={setLastHeard} />
+      <Text style={styles.muted}>Mit „+“ bei den Wiedergaben wird „zuletzt gehört“ automatisch auf heute gesetzt.</Text>
 
       {SCORES.map(({ key, label, noteKey }) => (
         <View key={key} style={styles.scoreBlock}>
@@ -595,11 +612,12 @@ export default function EpisodeDetail() {
             ))}
             {o.favorite ? <Text style={styles.cardLine}>Lieblingscharakter: {o.favorite}</Text> : null}
             {o.mostHated ? <Text style={styles.cardLine}>Meistgehasster Charakter: {o.mostHated}</Text> : null}
-            {o.playCount > 0 || o.firstHeard || o.bobcast ? (
+            {o.playCount > 0 || o.firstHeard || o.lastHeard || o.bobcast ? (
               <Text style={styles.muted}>
                 {[
                   o.playCount > 0 ? `Wiedergaben: ${o.playCount}` : '',
                   o.firstHeard ? `Zuerst gehört: ${formatIsoDate(o.firstHeard)}` : '',
+                  o.lastHeard ? `Zuletzt gehört: ${formatIsoDate(o.lastHeard)}` : '',
                   o.bobcast ? 'Bobcast gehört' : '',
                 ]
                   .filter(Boolean)
@@ -651,7 +669,7 @@ export default function EpisodeDetail() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  container: { padding: 16, gap: 8, paddingBottom: 64 },
+  container: { padding: 16, gap: 8, paddingBottom: FLOATING_BAR_CLEARANCE + 16 },
   cover: { width: 220, height: 220, borderRadius: 12, alignSelf: 'center', marginVertical: 8, backgroundColor: colors.surfaceAlt },
   title: { fontSize: 20, fontWeight: '700', marginBottom: 4 },
   section: { fontSize: 18, fontWeight: '700', marginTop: 20 },

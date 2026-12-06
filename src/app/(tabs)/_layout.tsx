@@ -1,4 +1,5 @@
 import { Tabs } from 'expo-router';
+import { FloatingTabBar } from '@/components/FloatingTabBar';
 import { ArchiveIcon, BingoIcon, TrophyIcon } from '@/components/TabIcons';
 import { colors, headerOptions } from '@/lib/theme';
 
@@ -8,6 +9,7 @@ const ACCENT = '#00ADEC'; // Farbe der Navigationsleiste in der PWA
 export default function TabsLayout() {
   return (
     <Tabs
+      tabBar={(props) => <FloatingTabBar {...props} />}
       screenOptions={{
         ...headerOptions,
         sceneStyle: { backgroundColor: colors.background },

@@ -26,7 +26,7 @@ const keyOutbox = (uid: string) => `outbox:${uid}`;
 
 export const EPISODE_COLUMNS = 'id,type,title,release_year,cover_path,cast_list,duration_ms,author';
 export const OTHER_RATING_COLUMNS =
-  'user_id, atmosphere, story, character_dynamics, replay_value, nostalgia, scariness, favorite_character, most_hated_character, description, is_classic, heard_in_bobcast, play_count, first_heard_on, rated_on, rated_time, notes, profiles(display_name)';
+  'user_id, atmosphere, story, character_dynamics, replay_value, nostalgia, scariness, favorite_character, most_hated_character, description, is_classic, heard_in_bobcast, play_count, first_heard_on, last_heard_on, rated_on, rated_time, notes, profiles(display_name)';
 const COMMENT_COLUMNS = 'id, user_id, body, created_at, profiles(display_name)';
 
 // ---------------------------------------------------------------------------

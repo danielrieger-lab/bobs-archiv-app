@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewProps, type ViewStyle } from 'react-native';
 import { Text, TextInput } from '@/components/Themed';
-import { colors } from '@/lib/theme';
+import { colors, FLOATING_BAR_CLEARANCE } from '@/lib/theme';
 import type { TextInput as RNTextInput } from 'react-native';
 
 export type CharacterOption = { name: string; speaker: string };
@@ -101,7 +101,8 @@ export function DropdownScrollView({ children, onScrollBeginDrag, ...rest }: Scr
   if (request && request.options.length > 0) {
     const { anchor } = request;
     const belowTop = anchor.y + anchor.height + GAP;
-    const spaceBelow = windowHeight - keyboardHeight - belowTop - BOTTOM_MARGIN;
+    const spaceBelow =
+      windowHeight - keyboardHeight - belowTop - BOTTOM_MARGIN - (keyboardHeight > 0 ? 0 : FLOATING_BAR_CLEARANCE);
     const spaceAbove = anchor.y - GAP - Math.max(frame.y, 8);
     const wanted = Math.min(MAX_MENU_HEIGHT, request.options.length * ITEM_HEIGHT);
     const openUp = spaceBelow < Math.min(wanted, 140) && spaceAbove > spaceBelow;

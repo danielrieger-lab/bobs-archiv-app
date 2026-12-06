@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Text, TextInput } from '@/components/Themed';
-import { colors } from '@/lib/theme';
+import { colors, FLOATING_BAR_CLEARANCE } from '@/lib/theme';
 import { useFocusEffect } from 'expo-router';
 import { getCurrentUserId, isNetworkError } from '@/lib/offline';
 import {
@@ -305,7 +305,7 @@ export default function BingoScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  container: { padding: 16, gap: 10, paddingBottom: 48 },
+  container: { padding: 16, gap: 10, paddingBottom: FLOATING_BAR_CLEARANCE + 16 },
   h2: { fontSize: 20, fontWeight: '700' },
   label: { fontSize: 15, fontWeight: '600', marginTop: 10, marginBottom: 4 },
   muted: { color: colors.muted, fontSize: 14 },

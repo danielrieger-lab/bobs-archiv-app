@@ -17,6 +17,7 @@ export type Play = {
   scariness: number; // Gruselfaktor
   playCount: number; // Wiedergaben
   firstHeard: string;
+  lastHeard: string;
   favorite: string;
   hated: string;
   description: string;
@@ -51,6 +52,7 @@ export function buildPlays(episodes: Row[], ratings: Record<string, Row>): Play[
       scariness: num(r.scariness),
       playCount: Math.max(0, Math.trunc(num(r.play_count))),
       firstHeard: text(r.first_heard_on),
+      lastHeard: text(r.last_heard_on),
       favorite: text(r.favorite_character),
       hated: text(r.most_hated_character),
       description: text(r.description),
@@ -79,12 +81,19 @@ const hasHeardEvidence = (p: Play): boolean =>
   p.nostalgia > 0 ||
   p.scariness > 0 ||
   p.firstHeard !== '' ||
+  p.lastHeard !== '' ||
   p.favorite !== '' ||
   p.hated !== '' ||
   p.description !== '' ||
   p.noteCount > 0;
 
 export const isHeard = (p: Play): boolean => p.playCount > 0 || hasHeardEvidence(p);
+
+// Dieselbe Regel für eine einzelne Bewertungszeile aus der Datenbank (ohne Zeile = nicht gehört).
+export function ratingIsHeard(row: Row | undefined): boolean {
+  if (!row) return false;
+  return isHeard(buildPlays([{ id: 'x' }], { x: row })[0]);
+}
 
 // Tage:Stunden:Minuten
 export function formatDurationLong(durationMs: number): string {

@@ -31,3 +31,7 @@ export const headerOptions = {
   headerTitleStyle: { color: colors.text },
   headerShadowVisible: false,
 } as const;
+
+// Die Navigationsleiste schwebt über dem Inhalt. Scrollbare Seiten lassen unten diesen Platz frei,
+// damit das letzte Element nicht hinter der Leiste verschwindet (Leiste 64 + Abstand + Reserve).
+export const FLOATING_BAR_CLEARANCE = 108;

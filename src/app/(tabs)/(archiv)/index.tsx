@@ -1,10 +1,20 @@
-import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { HourglassBadge } from '@/components/HourglassBadge';
 import { Text, TextInput } from '@/components/Themed';
 import { coverUrl } from '@/lib/covers';
+import {
+  anyFilterActive,
+  FILTER_LABELS,
+  matchesFilters,
+  noFilters,
+  recentCutoff,
+  toggleFilter,
+  type FilterKey,
+  type Filters,
+} from '@/lib/filters';
 import {
   fetchEpisodes,
   fetchMyRatings,
@@ -16,8 +26,9 @@ import {
   readMyRatings,
   signOutLocal,
   subscribeOffline,
+  type Row,
 } from '@/lib/offline';
-import { colors } from '@/lib/theme';
+import { colors, FLOATING_BAR_CLEARANCE } from '@/lib/theme';
 
 type Episode = { id: string; type: string; title: string; release_year: number | null; cover_path: string | null };
 
@@ -31,17 +42,22 @@ const prefetched = new Set<string>();
 
 export default function EpisodeList() {
   const router = useRouter();
-  const { width } = useWindowDimensions();
   const [episodes, setEpisodes] = useState<Episode[]>([]);
-  const [rated, setRated] = useState<Set<string>>(new Set());
+  const [ratings, setRatings] = useState<Record<string, Row>>({});
+  const rated = useMemo(() => new Set(Object.keys(ratings)), [ratings]);
+  const [filters, setFilters] = useState<Filters>(noFilters);
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [offline, setOffline] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [tab, setTab] = useState(0); // 0 = Originalserie, 1 = Sonderfolgen
+  const [pageWidth, setPageWidth] = useState(0);
+  const [pageHeight, setPageHeight] = useState(0);
+  const pagerRef = useRef<ScrollView>(null);
 
-  const size = Math.floor((width - PADDING * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
+  const size = Math.floor((pageWidth - PADDING * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
 
   // Lädt die Liste, sobald der Bildschirm sichtbar wird: erst aus dem Zwischenspeicher (sofort),
   // dann vom Server (aktualisiert die Anzeige und den Zwischenspeicher).
@@ -54,7 +70,7 @@ export default function EpisodeList() {
         if (!uid) return;
         const [ratings, pend] = await Promise.all([readMyRatings(uid), pendingEpisodeIds(uid)]);
         if (!active) return;
-        setRated(new Set(Object.keys(ratings)));
+        setRatings(ratings);
         setPending(pend);
       };
 
@@ -76,7 +92,7 @@ export default function EpisodeList() {
         if (!active) return;
         if (cachedEpisodes) {
           setEpisodes(cachedEpisodes as Episode[]);
-          setRated(new Set(Object.keys(cachedRatings)));
+          setRatings(cachedRatings);
           setPending(pend);
           setLoading(false);
         }
@@ -99,7 +115,7 @@ export default function EpisodeList() {
           setOffline(false);
           setError('');
           setEpisodes(eps.data as Episode[]);
-          setRated(new Set(Object.keys(mine.data)));
+          setRatings(mine.data);
           setPending(stillPending);
 
           // Die jeweils benötigte Fassung (farbig oder Graustufen) im Hintergrund laden.
@@ -128,11 +144,52 @@ export default function EpisodeList() {
     setReloadKey((k) => k + 1);
   };
 
+  const filtersActive = anyFilterActive(filters);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return episodes;
-    return episodes.filter((e) => e.title.toLowerCase().includes(q) || e.id.toLowerCase() === q);
-  }, [episodes, query]);
+    const cutoff = recentCutoff();
+    return episodes.filter((e) => {
+      if (q && !(e.title.toLowerCase().includes(q) || e.id.toLowerCase() === q)) return false;
+      return matchesFilters(ratings[e.id], filters, cutoff);
+    });
+  }, [episodes, query, ratings, filters]);
+
+  // Aktenreiter: Originalserie = Folgen mit regulärer Folgennummer. Sonderfolgen = alles andere
+  // (Specials inkl. Adventskalender, Kurzgeschichten).
+  const originals = useMemo(() => filtered.filter((e) => e.type === 'episode'), [filtered]);
+  const specials = useMemo(() => filtered.filter((e) => e.type !== 'episode'), [filtered]);
+  const tabs = [
+    { key: 'original', label: 'Originalserie', items: originals },
+    { key: 'special', label: 'Sonderfolgen', items: specials },
+  ];
+
+  const goToTab = (index: number) => {
+    setTab(index);
+    pagerRef.current?.scrollTo({ x: index * pageWidth, animated: true });
+  };
+
+  const renderCover = ({ item }: { item: Episode }) => {
+    const isPending = pending.has(item.id);
+    // Farbig nur, wenn bewertet UND schon hochgeladen. Sonst Graustufen.
+    const colored = rated.has(item.id) && !isPending;
+    const state = isPending ? 'noch nicht hochgeladen' : colored ? 'bewertet' : 'nicht bewertet';
+    return (
+      <Pressable
+        style={{ width: size, height: size }}
+        onPress={() => router.push(`/episode/${item.id}`)}
+        accessibilityLabel={`${item.title}, ${state}`}
+      >
+        <Image
+          source={{ uri: coverUrl(item.cover_path, !colored) }}
+          style={styles.cover}
+          contentFit="cover"
+          transition={120}
+        />
+        {isPending ? <HourglassBadge /> : null}
+      </Pressable>
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -161,6 +218,27 @@ export default function EpisodeList() {
         onChangeText={setQuery}
         autoCapitalize="none"
       />
+      <View style={styles.filterRow}>
+        {FILTER_LABELS.map(({ key, label }) => {
+          const active = filters[key as FilterKey];
+          return (
+            <Pressable
+              key={key}
+              style={[styles.chip, active && styles.chipActive]}
+              onPress={() => setFilters((current) => toggleFilter(current, key))}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+            >
+              <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+        {filtersActive ? (
+          <Pressable onPress={() => setFilters(noFilters)} accessibilityLabel="Filter zurücksetzen">
+            <Text style={styles.resetLink}>Zurücksetzen</Text>
+          </Pressable>
+        ) : null}
+      </View>
       {loading ? <ActivityIndicator style={{ marginTop: 24 }} color={colors.text} /> : null}
       {offline && !error ? (
         <View style={styles.offlineBox}>
@@ -178,41 +256,62 @@ export default function EpisodeList() {
           </Pressable>
         </View>
       ) : null}
-      <FlatList
-        data={filtered}
-        numColumns={COLUMNS}
-        keyExtractor={(item) => item.id}
-        keyboardShouldPersistTaps="handled"
-        columnWrapperStyle={{ gap: GAP }}
-        contentContainerStyle={{ padding: PADDING, gap: GAP }}
-        initialNumToRender={24}
-        maxToRenderPerBatch={24}
-        windowSize={9}
-        ListEmptyComponent={
-          !loading && !error ? <Text style={styles.empty}>Keine Treffer.</Text> : null
-        }
-        renderItem={({ item }) => {
-          const isPending = pending.has(item.id);
-          // Farbig nur, wenn bewertet UND schon hochgeladen. Sonst Graustufen.
-          const colored = rated.has(item.id) && !isPending;
-          const state = isPending ? 'noch nicht hochgeladen' : colored ? 'bewertet' : 'nicht bewertet';
+      <View style={styles.tabRow}>
+        {tabs.map((t, index) => {
+          const active = tab === index;
           return (
             <Pressable
-              style={{ width: size, height: size }}
-              onPress={() => router.push(`/episode/${item.id}`)}
-              accessibilityLabel={`${item.title}, ${state}`}
+              key={t.key}
+              style={[styles.fileTab, active ? styles.fileTabActive : styles.fileTabInactive]}
+              onPress={() => goToTab(index)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={`${t.label}, ${t.items.length} Folgen`}
             >
-              <Image
-                source={{ uri: coverUrl(item.cover_path, !colored) }}
-                style={styles.cover}
-                contentFit="cover"
-                transition={120}
-              />
-              {isPending ? <HourglassBadge /> : null}
+              <Text style={[styles.fileTabText, active && styles.fileTabTextActive]}>{t.label}</Text>
+              <View style={[styles.countBadge, active && styles.countBadgeActive]}>
+                <Text style={[styles.countText, active && styles.countTextActive]}>{t.items.length}</Text>
+              </View>
             </Pressable>
           );
+        })}
+      </View>
+      <View
+        style={[styles.folder, tab === 0 && styles.folderFlatLeft, tab === tabs.length - 1 && styles.folderFlatRight]}
+        onLayout={(e) => {
+          // Die Unterseiten brauchen eine feste Größe, damit die Listen darin scrollen und Zellen sich einteilen.
+          setPageWidth(Math.floor(e.nativeEvent.layout.width) - 1 * 2);
+          setPageHeight(Math.floor(e.nativeEvent.layout.height) - 1);
         }}
-      />
+      >
+        {pageWidth > 0 && pageHeight > 0 ? (
+          <ScrollView
+            ref={pagerRef}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onMomentumScrollEnd={(e) => setTab(Math.round(e.nativeEvent.contentOffset.x / pageWidth))}
+          >
+            {tabs.map((t) => (
+              <View key={t.key} style={{ width: pageWidth, height: pageHeight }}>
+                <FlatList
+                  data={t.items}
+                  numColumns={COLUMNS}
+                  keyExtractor={(item) => item.id}
+                  keyboardShouldPersistTaps="handled"
+                  columnWrapperStyle={{ gap: GAP }}
+                  contentContainerStyle={{ padding: PADDING, gap: GAP, paddingBottom: PADDING + FLOATING_BAR_CLEARANCE }}
+                  initialNumToRender={24}
+                  maxToRenderPerBatch={24}
+                  windowSize={9}
+                  ListEmptyComponent={!loading && !error ? <Text style={styles.empty}>Keine Treffer.</Text> : null}
+                  renderItem={renderCover}
+                />
+              </View>
+            ))}
+          </ScrollView>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -229,6 +328,47 @@ const styles = StyleSheet.create({
     padding: 10,
     fontSize: 16,
   },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 6 },
+  chip: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: 16, paddingVertical: 6, paddingHorizontal: 12 },
+  chipActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  chipText: { fontSize: 13, color: colors.textSoft },
+  chipTextActive: { color: colors.accentText, fontWeight: '700' },
+  resetLink: { color: colors.accentText, fontSize: 13, fontWeight: '600', paddingVertical: 6 },
+  // Aktenreiter: Reiter oben, Mappe darunter. Der aktive Reiter hat die Farbe der Mappe und verdeckt deren Oberkante.
+  tabRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 4, marginHorizontal: 8, zIndex: 1 },
+  fileTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
+    paddingHorizontal: 10,
+  },
+  fileTabActive: { height: 46, backgroundColor: colors.surface, borderColor: colors.border, marginBottom: -1 },
+  fileTabInactive: { height: 38, backgroundColor: colors.background, borderColor: colors.border },
+  fileTabText: { fontSize: 15, fontWeight: '600', color: colors.muted },
+  fileTabTextActive: { color: colors.text, fontWeight: '700' },
+  countBadge: { minWidth: 24, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 10, backgroundColor: colors.surface, alignItems: 'center' },
+  countBadgeActive: { backgroundColor: colors.accent },
+  countText: { fontSize: 12, fontWeight: '700', color: colors.muted },
+  countTextActive: { color: '#fff' },
+  folder: {
+    flex: 1,
+    marginHorizontal: 8,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    borderColor: colors.border,
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
+    overflow: 'hidden',
+  },
+  folderFlatLeft: { borderTopLeftRadius: 0 },
+  folderFlatRight: { borderTopRightRadius: 0 },
   cover: { flex: 1, borderRadius: 8, backgroundColor: colors.surfaceAlt },
   headerButtons: { flexDirection: 'row', gap: 18 },
   headerLink: { color: colors.accentText, fontSize: 16 },

@@ -16,7 +16,7 @@ import {
 } from '@/lib/offline';
 import { parseBackup, planImport, toPayload, type ImportMode, type ParsedBackup } from '@/lib/pwaImport';
 import { supabase } from '@/lib/supabase';
-import { colors } from '@/lib/theme';
+import { colors, FLOATING_BAR_CLEARANCE } from '@/lib/theme';
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const BATCH = 50;
@@ -308,7 +308,7 @@ function ModeOption({
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  container: { padding: 16, gap: 12, paddingBottom: 48 },
+  container: { padding: 16, gap: 12, paddingBottom: FLOATING_BAR_CLEARANCE + 16 },
   card: { borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 14, gap: 8, backgroundColor: colors.surface },
   h2: { fontSize: 20, fontWeight: '700' },
   h3: { fontSize: 16, fontWeight: '700' },

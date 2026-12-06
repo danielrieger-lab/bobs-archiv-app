@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Themed';
-import { colors } from '@/lib/theme';
+import { colors, FLOATING_BAR_CLEARANCE } from '@/lib/theme';
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { DonutChart } from '@/components/DonutChart';
@@ -306,7 +306,7 @@ function CharacterRow({ rank, name, score }: { rank: number; name: string; score
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  container: { padding: 16, gap: 10, paddingBottom: 48 },
+  container: { padding: 16, gap: 10, paddingBottom: FLOATING_BAR_CLEARANCE + 16 },
   banner: { backgroundColor: colors.warnBg, color: colors.warnText, padding: 10, borderRadius: 8, fontSize: 14, overflow: 'hidden' },
   error: { color: colors.danger, fontSize: 15 },
   h2: { fontSize: 20, fontWeight: '700', marginTop: 18 },
