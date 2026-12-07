@@ -1,12 +1,14 @@
-// Synchronisiert neue Folgen automatisch aus den öffentlichen Daten von dreimetadaten.de nach Supabase:
-//  - legt neue Folgen und Specials in der Tabelle "episodes" an (mit Sprecherliste),
+// Synchronisiert Folgen automatisch aus den öffentlichen Daten von dreimetadaten.de nach Supabase:
+//  - Originalserie, Specials, Kurzgeschichten, DiE DR3i und Die drei ??? Kids,
+//  - legt neue Einträge in der Tabelle "episodes" an (mit Sprecherliste),
 //  - aktualisiert geänderte Angaben (zum Beispiel nachgetragene Sprecher),
-//  - erzeugt für neue Folgen das Cover (farbig) und die Graustufen-Fassung und lädt beides in den Bucket "media".
+//  - erzeugt für neue Einträge das Cover (farbig) und die Graustufen-Fassung und lädt beides in den Bucket "media".
 //
 // Bewertungen bleiben unberührt (eigene Tabelle). Es wird nie etwas gelöscht.
 // Aufruf:  node scripts/sync-episodes.mjs --dry     (nur anzeigen, was passieren würde)
 //          node scripts/sync-episodes.mjs           (wirklich schreiben)
 // Benötigt die Umgebungsvariablen SUPABASE_URL und SUPABASE_SECRET_KEY.
+// Datenquelle: dreimetadaten.de (CC BY 4.0).
 
 import { pathToFileURL } from 'node:url';
 import { appendFile } from 'node:fs/promises';
@@ -14,18 +16,31 @@ import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
 
 const BUCKET = 'media';
-const SOURCES = {
-  serie: 'https://dreimetadaten.de/data/Serie.json',
-  spezial: 'https://dreimetadaten.de/data/Spezial.json',
+const BASE = 'https://dreimetadaten.de/data/';
+// Dateinamen von Serie, Spezial, Kurzgeschichten und Kids sind auf der Seite dreimetadaten.de belegt.
+// Für DiE DR3i konnte der Name nicht bestätigt werden, deshalb werden mehrere Schreibweisen probiert.
+export const SOURCES = {
+  serie: { files: ['Serie.json'], keys: ['serie'] },
+  spezial: { files: ['Spezial.json'], keys: ['spezial', 'serie'] },
+  kurzgeschichten: { files: ['Kurzgeschichten.json'], keys: ['kurzgeschichten', 'serie'] },
+  kids: { files: ['Kids.json'], keys: ['kids', 'serie'] },
+  dr3i: { files: ['DiE_DR3i.json', 'Die_DR3i.json', 'die_dr3i.json', 'DiE-DR3i.json'], keys: ['die_dr3i', 'dr3i', 'serie'] },
 };
-const COMPARED_FIELDS = ['title', 'release_year', 'release_date', 'author', 'duration_ms', 'cast_list'];
+const COMPARED_FIELDS = ['title', 'release_year', 'release_date', 'author', 'duration_ms', 'cast_list', 'dmd_id'];
+const TYPE_NAMES = { episode: 'Originalserie', special: 'Specials', kurz: 'Kurzgeschichten', dr3i: 'DiE DR3i', kids: 'Kids' };
 
 // ---------------------------------------------------------------------------
 // Reine Hilfsfunktionen (ohne Netzwerk, einzeln testbar)
 // ---------------------------------------------------------------------------
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
-const pad3 = (n) => String(n).padStart(3, '0');
+const pad = (n, w) => String(n).padStart(w, '0');
 const norm = (s) => str(s).toLowerCase().replace(/\s+/g, ' ');
+export const slug = (s) =>
+  str(s)
+    .toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'x';
 
 export function parseDate(value) {
   const m = typeof value === 'string' ? value.match(/^(\d{4}-\d{2}-\d{2})/) : null;
@@ -41,6 +56,29 @@ function mapCast(list) {
   }));
 }
 
+// Bei mehrteiligen Einträgen steht die Besetzung teils nur in den Teilen: dann zusammenführen.
+function castOf(entry) {
+  const own = mapCast(entry?.sprechrollen);
+  if (own.length > 0 || !Array.isArray(entry?.teile)) return own;
+  const seen = new Set();
+  const merged = [];
+  for (const part of entry.teile) {
+    for (const r of mapCast(part?.sprechrollen)) {
+      const k = canon(r);
+      if (!seen.has(k)) {
+        seen.add(k);
+        merged.push(r);
+      }
+    }
+  }
+  return merged;
+}
+
+function dmdIdOf(entry) {
+  const n = Number(entry?.ids?.dreimetadaten);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 function baseFields(entry, title) {
   const releaseDate = parseDate(entry.veröffentlichungsdatum);
   const duration = Number(entry.gesamtdauer);
@@ -50,12 +88,21 @@ function baseFields(entry, title) {
     release_date: releaseDate,
     author: str(entry.autor) || null,
     duration_ms: Number.isFinite(duration) && duration > 0 ? duration : null,
-    cast_list: mapCast(entry.sprechrollen),
+    cast_list: castOf(entry),
+    dmd_id: dmdIdOf(entry),
   };
 }
 
-const coverSources = (entry) =>
-  [entry?.links?.cover, entry?.links?.artwork].filter((u) => typeof u === 'string' && u !== '');
+const coverSources = (...entries) => {
+  const out = [];
+  for (const e of entries) {
+    for (const key of ['cover', 'cover_dreifragezeichen', 'cover_kosmos', 'cover_itunes', 'artwork']) {
+      const u = e?.links?.[key];
+      if (typeof u === 'string' && u !== '' && !out.includes(u)) out.push(u);
+    }
+  }
+  return out;
+};
 
 // Eintrag der Originalserie. Unvollständige Einträge (angekündigt, noch ohne Daten) werden übersprungen
 // und erscheinen automatisch, sobald die Quelle sie vollständig liefert.
@@ -69,17 +116,50 @@ export function mapSerieEntry(entry) {
       id: String(nummer),
       type: 'episode',
       ...baseFields(entry, `Folge ${nummer}: ${title}`),
-      cover_path: `covers/folge-${pad3(nummer)}.webp`,
+      cover_path: `covers/folge-${pad(nummer, 3)}.webp`,
     },
     sources: coverSources(entry),
   };
 }
 
-// Special: hat in der Quelle keine Nummer. Die ID ("S-001" ...) wird erst im Plan vergeben.
-export function mapSpecialEntry(entry) {
-  const title = str(entry?.titel);
-  if (!title) return null;
-  return { title, fields: baseFields(entry, title), sources: coverSources(entry) };
+// Alle übrigen Einträge werden als "Item" beschrieben. Die endgültige ID vergibt erst planSync.
+//  - special:  ein Eintrag je Special
+//  - dr3i/kids: nummeriert ("DiE DR3i 12: Titel") oder ohne Nummer (z. B. Adventskalender)
+export function mapItem(type, entry) {
+  const raw = str(entry?.titel);
+  if (!raw) return null;
+  if (type === 'special') return { type, number: null, title: raw, fields: baseFields(entry, raw), sources: coverSources(entry) };
+
+  if (entry.unvollständig && !parseDate(entry.veröffentlichungsdatum)) return null;
+  const number = Number.isFinite(Number(entry.nummer)) && Number(entry.nummer) > 0 ? Number(entry.nummer) : null;
+  const prefix = type === 'dr3i' ? 'DiE DR3i' : 'Kids';
+  const title = number ? `${prefix} ${number}: ${raw}` : raw;
+  return { type, number, title, fields: baseFields(entry, title), sources: coverSources(entry) };
+}
+
+// Kurzgeschichten-Sammlung: jeder Teil ist eine eigene Geschichte, alle Teile teilen sich das Cover der Sammlung.
+export function mapKurzCollection(entry) {
+  const group = str(entry?.titel);
+  const parts = Array.isArray(entry?.teile) ? entry.teile : [];
+  const items = [];
+  for (const part of parts) {
+    const title = str(part?.titel);
+    if (!title) continue;
+    const merged = {
+      ...part,
+      veröffentlichungsdatum: part.veröffentlichungsdatum ?? entry.veröffentlichungsdatum,
+      autor: part.autor ?? entry.autor,
+    };
+    items.push({
+      type: 'kurz',
+      number: null,
+      group: group || title,
+      title,
+      fields: baseFields(merged, title),
+      sources: coverSources(entry, part),
+    });
+  }
+  return items;
 }
 
 const isEmpty = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
@@ -100,7 +180,7 @@ export function canon(value) {
 export function mergeRow(existing, incoming) {
   const merged = { ...existing };
   for (const field of COMPARED_FIELDS) {
-    merged[field] = isEmpty(incoming[field]) ? existing[field] : incoming[field];
+    merged[field] = isEmpty(incoming[field]) ? existing[field] ?? null : incoming[field];
   }
   return merged;
 }
@@ -109,47 +189,102 @@ function changedFields(existing, merged) {
   return COMPARED_FIELDS.filter((f) => canon(existing[f]) !== canon(merged[f]));
 }
 
+const maxNumber = (existing, re) => {
+  const nums = existing.map((r) => re.exec(r.id)).filter(Boolean).map((m) => Number(m[1]));
+  return nums.length ? Math.max(...nums) : 0;
+};
+
 // Plan: was ist neu, was hat sich geändert, welche Cover werden gebraucht?
-export function planSync({ episodes, specials, existing }) {
+// Zuordnung bestehender Einträge (damit IDs und damit deine Bewertungen stabil bleiben, auch wenn die Quelle
+// umsortiert wird): 1. dreimetadaten-ID, 2. Nummern-ID (D-012, KD-012), 3. Typ + Titel. Nie über die Reihenfolge.
+export function planSync({ episodes, items, existing }) {
   const byId = new Map(existing.map((r) => [r.id, r]));
-  const specialByTitle = new Map(existing.filter((r) => r.type === 'special').map((r) => [norm(r.title), r]));
-  const usedSpecialNumbers = existing
-    .map((r) => /^S-(\d+)$/.exec(r.id))
-    .filter(Boolean)
-    .map((m) => Number(m[1]));
-  let nextSpecial = (usedSpecialNumbers.length ? Math.max(...usedSpecialNumbers) : 0) + 1;
+  const byDmd = new Map(existing.filter((r) => r.dmd_id).map((r) => [`${r.type}|${r.dmd_id}`, r]));
+  const byTitle = new Map(existing.map((r) => [`${r.type}|${norm(r.title)}`, r]));
+
+  const counters = {
+    special: maxNumber(existing, /^S-(\d+)$/),
+    kurz: maxNumber(existing, /^K(\d+)$/),
+  };
 
   const inserts = [];
   const updates = [];
-  const coverJobs = [];
+  const coverJobs = new Map(); // Dateiname -> Job (jede Datei nur einmal)
+  const claimed = new Set();
 
-  const handle = (incomingRow, sources) => {
-    const ex = byId.get(incomingRow.id);
+  const addCover = (id, coverPath, sources) => {
+    if (!coverPath || sources.length === 0) return;
+    const file = coverPath.replace(/^covers\//, '');
+    if (!coverJobs.has(file)) coverJobs.set(file, { id, file, sources });
+    else for (const s of sources) if (!coverJobs.get(file).sources.includes(s)) coverJobs.get(file).sources.push(s);
+  };
+
+  const handle = (row, sources, ex) => {
+    if (claimed.has(row.id)) return; // dieselbe Folge zweimal in der Quelle
+    claimed.add(row.id);
     if (!ex) {
-      inserts.push(incomingRow);
+      inserts.push(row);
     } else {
-      const merged = mergeRow(ex, incomingRow);
+      const merged = mergeRow(ex, row);
       const changes = changedFields(ex, merged);
       if (changes.length > 0) updates.push({ row: merged, changes });
     }
-    const coverPath = ex?.cover_path || incomingRow.cover_path;
-    if (coverPath && sources.length > 0) coverJobs.push({ id: incomingRow.id, file: coverPath.replace(/^covers\//, ''), sources });
+    addCover(row.id, ex?.cover_path || row.cover_path, sources);
   };
 
-  for (const { row, sources } of episodes) handle(row, sources);
+  for (const { row, sources } of episodes) handle(row, sources, byId.get(row.id));
 
-  // Specials werden über den TITEL zugeordnet, nicht über die Reihenfolge in der Quelle. So bleibt eine
-  // vorhandene ID (und damit deine Bewertung) bestehen, auch wenn die Quelle neu sortiert wird.
-  for (const { title, fields, sources } of specials) {
-    const ex = specialByTitle.get(norm(title));
-    if (ex) {
-      handle({ ...fields, id: ex.id, type: 'special', cover_path: ex.cover_path }, sources);
-    } else {
-      const number = nextSpecial++;
-      handle({ ...fields, id: `S-${pad3(number)}`, type: 'special', cover_path: `covers/special-${pad3(number)}.webp` }, sources);
+  // 1. Zuordnung bestehender Zeilen
+  const resolved = items.map((it) => {
+    const dmd = it.fields.dmd_id;
+    let ex = dmd ? byDmd.get(`${it.type}|${dmd}`) : undefined;
+    if (!ex && it.number && (it.type === 'dr3i' || it.type === 'kids')) {
+      const candidate = byId.get(`${it.type === 'dr3i' ? 'D' : 'KD'}-${pad(it.number, 3)}`);
+      if (candidate?.type === it.type) ex = candidate;
     }
+    if (!ex) ex = byTitle.get(`${it.type}|${norm(it.title)}`);
+    if (ex && claimed.has(ex.id)) ex = undefined;
+    return { it, ex };
+  });
+
+  // Cover je Kurzgeschichten-Sammlung: das bereits vorhandene Cover eines Teils gilt für die ganze Sammlung.
+  const groupCover = new Map();
+  for (const { it, ex } of resolved) {
+    if (it.type === 'kurz' && ex?.cover_path && !groupCover.has(it.group)) groupCover.set(it.group, ex.cover_path);
   }
-  return { inserts, updates, coverJobs };
+
+  // 2. Neue ID und Coverpfad nur für wirklich neue Einträge
+  for (const { it, ex } of resolved) {
+    if (ex) {
+      handle({ ...it.fields, title: ex.title, id: ex.id, type: it.type, cover_path: ex.cover_path }, it.sources, ex);
+      continue;
+    }
+    let id;
+    let cover;
+    if (it.type === 'special') {
+      const n = ++counters.special;
+      id = `S-${pad(n, 3)}`;
+      cover = `covers/special-${pad(n, 3)}.webp`;
+    } else if (it.type === 'kurz') {
+      const n = ++counters.kurz;
+      id = `K${pad(n, 2)}`;
+      cover = groupCover.get(it.group) ?? `covers/kurzgeschichten-${slug(it.group)}.webp`;
+      groupCover.set(it.group, cover);
+    } else {
+      const p = it.type === 'dr3i' ? 'D' : 'KD';
+      const stem = it.type === 'dr3i' ? 'dr3i' : 'kids';
+      if (it.number) {
+        id = `${p}-${pad(it.number, 3)}`;
+        cover = `covers/${stem}-${pad(it.number, 3)}.webp`;
+      } else {
+        const tag = it.fields.dmd_id ? String(it.fields.dmd_id) : slug(it.title);
+        id = `${p}-U${tag}`;
+        cover = `covers/${stem}-u${tag}.webp`;
+      }
+    }
+    handle({ ...it.fields, id, type: it.type, cover_path: cover }, it.sources, byId.get(id));
+  }
+  return { inserts, updates, coverJobs: [...coverJobs.values()] };
 }
 
 // ---------------------------------------------------------------------------
@@ -184,6 +319,27 @@ async function fetchWithRetry(url, asBuffer = false, tries = 3) {
   throw new Error(`${url}: ${lastError?.message ?? lastError}`);
 }
 
+// Liste aus dem Wurzelobjekt holen (bekannte Schlüssel, sonst die erste nicht leere Liste).
+export function listFrom(root, keys) {
+  if (Array.isArray(root)) return root;
+  for (const k of keys) if (Array.isArray(root?.[k])) return root[k];
+  for (const v of Object.values(root ?? {})) if (Array.isArray(v) && v.length > 0) return v;
+  return [];
+}
+
+async function loadSource(name) {
+  const { files, keys } = SOURCES[name];
+  let lastError;
+  for (const file of files) {
+    try {
+      return listFrom(await fetchWithRetry(BASE + file, false, files.length > 1 ? 2 : 3), keys);
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError;
+}
+
 async function listFiles(supabase, folder) {
   const names = new Set();
   for (let offset = 0; ; offset += 1000) {
@@ -215,9 +371,12 @@ async function loadExisting(supabase) {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase
       .from('episodes')
-      .select('id,type,title,release_year,release_date,author,duration_ms,cover_path,cast_list')
+      .select('id,type,title,release_year,release_date,author,duration_ms,cover_path,cast_list,dmd_id')
       .range(from, from + 999);
-    if (error) throw new Error(`Folgen laden: ${error.message}`);
+    if (error) {
+      const hint = /dmd_id/.test(error.message) ? ' – Bitte zuerst migration-dmd-id.sql im Supabase SQL Editor ausführen.' : '';
+      throw new Error(`Folgen laden: ${error.message}${hint}`);
+    }
     rows.push(...(data ?? []));
     if (!data || data.length < 1000) break;
   }
@@ -238,41 +397,56 @@ async function main() {
   const existingEpisodes = existing.filter((r) => r.type === 'episode').length;
   console.log(`Datenbank: ${existing.length} Einträge (${existingEpisodes} Folgen der Originalserie).`);
 
-  // 1) Quelle lesen
-  const serieRoot = await fetchWithRetry(SOURCES.serie);
-  const episodes = (Array.isArray(serieRoot?.serie) ? serieRoot.serie : []).map(mapSerieEntry).filter(Boolean);
+  const warnings = [];
 
+  // 1) Originalserie: Pflichtquelle
+  const serieList = await loadSource('serie');
+  const episodes = serieList.map(mapSerieEntry).filter(Boolean);
   // Schutz: liefert die Quelle auffällig wenig, ist sie vermutlich gerade defekt. Dann nichts tun.
   const minimum = Math.max(100, Math.floor(existingEpisodes * 0.9));
   if (episodes.length < minimum) {
     throw new Error(`Quelle liefert nur ${episodes.length} Folgen (erwartet mindestens ${minimum}). Abbruch ohne Änderung.`);
   }
 
-  let specials = [];
-  try {
-    const specialRoot = await fetchWithRetry(SOURCES.spezial);
-    const list = Array.isArray(specialRoot?.spezial) ? specialRoot.spezial : Array.isArray(specialRoot?.serie) ? specialRoot.serie : [];
-    const seen = new Set();
-    for (const entry of list) {
-      const mapped = mapSpecialEntry(entry);
-      if (!mapped || seen.has(norm(mapped.title))) continue;
-      seen.add(norm(mapped.title));
-      specials.push(mapped);
+  // 2) Weitere Quellen: ein Ausfall überspringt nur diesen Bereich, vorhandene Daten bleiben unverändert.
+  const items = [];
+  const optional = async (name, build) => {
+    try {
+      const list = await loadSource(name);
+      const built = build(list);
+      if (built.length === 0) warnings.push(`${TYPE_NAMES[SOURCE_TYPE[name]]}: Quelle enthält keine verwertbaren Einträge – übersprungen.`);
+      items.push(...built);
+    } catch (e) {
+      warnings.push(`${TYPE_NAMES[SOURCE_TYPE[name]]}: übersprungen (Quelle nicht lesbar): ${e.message}`);
     }
-  } catch (e) {
-    console.warn(`Specials übersprungen (Quelle nicht lesbar): ${e.message}`);
-  }
+  };
+  const dedupe = (list) => {
+    const seen = new Set();
+    return list.filter((it) => {
+      const k = it.fields.dmd_id ? `d${it.fields.dmd_id}` : `t${norm(it.title)}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  };
+  await optional('spezial', (l) => dedupe(l.map((e) => mapItem('special', e)).filter(Boolean)));
+  await optional('kurzgeschichten', (l) => dedupe(l.flatMap(mapKurzCollection)));
+  await optional('dr3i', (l) => dedupe(l.map((e) => mapItem('dr3i', e)).filter(Boolean)));
+  await optional('kids', (l) => dedupe(l.map((e) => mapItem('kids', e)).filter(Boolean)));
+  for (const w of warnings) console.warn(`WARNUNG: ${w}`);
 
-  // 2) Plan
-  const { inserts, updates, coverJobs } = planSync({ episodes, specials, existing });
+  // 3) Plan
+  const { inserts, updates, coverJobs } = planSync({ episodes, items, existing });
   const [colorFiles, grayFiles] = await Promise.all([listFiles(supabase, 'covers'), listFiles(supabase, 'covers-gray')]);
   const coverTodo = coverJobs.filter((j) => !colorFiles.has(j.file) || !grayFiles.has(j.file));
 
   const lines = [];
+  for (const w of warnings) lines.push(`! ${w}`);
   lines.push(`Neue Einträge: ${inserts.length}`);
-  for (const r of inserts) lines.push(`  + ${r.id}  ${r.title}`);
+  for (const r of inserts) lines.push(`  + ${r.id}  [${TYPE_NAMES[r.type]}]  ${r.title}`);
   lines.push(`Geänderte Einträge: ${updates.length}`);
-  for (const u of updates) lines.push(`  ~ ${u.row.id}  ${u.row.title}  (${u.changes.join(', ')})`);
+  for (const u of updates.slice(0, 80)) lines.push(`  ~ ${u.row.id}  ${u.row.title}  (${u.changes.join(', ')})`);
+  if (updates.length > 80) lines.push(`  … und ${updates.length - 80} weitere`);
   lines.push(`Fehlende Cover: ${coverTodo.length}`);
   for (const j of coverTodo) lines.push(`  # ${j.file}`);
   console.log(lines.join('\n'));
@@ -283,7 +457,7 @@ async function main() {
     return;
   }
 
-  // 3) Cover (zuerst, damit neue Folgen sofort mit Bild erscheinen). Ein Fehler hier bricht nichts ab,
+  // 4) Cover (zuerst, damit neue Einträge sofort mit Bild erscheinen). Ein Fehler hier bricht nichts ab,
   //    der nächste Lauf versucht es erneut, weil fehlende Dateien im Bucket erkannt werden.
   let coverFailures = 0;
   for (const job of coverTodo) {
@@ -313,7 +487,7 @@ async function main() {
     }
   }
 
-  // 4) Einträge schreiben
+  // 5) Einträge schreiben
   const rows = [...inserts, ...updates.map((u) => u.row)];
   for (let i = 0; i < rows.length; i += 50) {
     const chunk = rows.slice(i, i + 50);
@@ -327,10 +501,12 @@ async function main() {
   await writeSummary(lines, false);
 }
 
+const SOURCE_TYPE = { serie: 'episode', spezial: 'special', kurzgeschichten: 'kurz', kids: 'kids', dr3i: 'dr3i' };
+
 // Zusammenfassung auf der Seite des GitHub-Laufs
 async function writeSummary(lines, dry) {
   if (!process.env.GITHUB_STEP_SUMMARY) return;
-  const text = `### Folgen-Sync${dry ? ' (Testlauf)' : ''}\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n`;
+  const text = `### Folgen-Sync${dry ? ' (Testlauf)' : ''}\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n\nDaten: dreimetadaten.de (CC BY 4.0)\n`;
   await appendFile(process.env.GITHUB_STEP_SUMMARY, text);
 }
 
