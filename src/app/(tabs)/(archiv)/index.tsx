@@ -1,10 +1,13 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { HourglassBadge } from '@/components/HourglassBadge';
+import { MultiSelectDropdown } from '@/components/MultiSelectDropdown';
 import { Text, TextInput } from '@/components/Themed';
 import { coverUrl } from '@/lib/covers';
+import { fetchTags, matchesTags, optionsFrom, readTagsCache, toggleValue, type TagMap } from '@/lib/episodeTags';
 import {
   anyFilterActive,
   FILTER_LABELS,
@@ -32,6 +35,22 @@ import { colors, FLOATING_BAR_CLEARANCE } from '@/lib/theme';
 
 type Episode = { id: string; type: string; title: string; release_year: number | null; cover_path: string | null };
 
+// Farben des Startreiters (nach dem Entwurf): dunkles Marineblau, Reiter in Weiß, Rot und Blau.
+const PAGE_BG = '#051D30';
+const FIELD_BG = '#0A4468';
+const CHIP_BG = '#0A3C5A';
+const CHIP_TEXT = '#8FB5CF';
+const RED = '#E31B23';
+const BLUE = '#00A3E0';
+const TAB_COLORS = ['#FFFFFF', RED, BLUE];
+// Beschriftung der Filter auf der Startseite
+const CHIP_LABEL: Record<string, string> = {
+  recent: 'kürzlich gelöst',
+  unheard: 'ungelöst',
+  classic: 'Klassiker',
+  bobcast: 'Bobcast',
+};
+
 const COLUMNS = 3;
 const GAP = 6;
 const PADDING = 6;
@@ -42,17 +61,23 @@ const prefetched = new Set<string>();
 
 export default function EpisodeList() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
+  const u = screenWidth / 1080; // Maßstab des Entwurfs (1080 Pixel Breite)
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [ratings, setRatings] = useState<Record<string, Row>>({});
   const rated = useMemo(() => new Set(Object.keys(ratings)), [ratings]);
   const [filters, setFilters] = useState<Filters>(noFilters);
+  const [tags, setTags] = useState<TagMap>({});
+  const [vibes, setVibes] = useState<string[]>([]); // gewählte Vibes (mindestens einer muss passen)
+  const [mit, setMit] = useState<string[]>([]); // gewählte Charaktere (alle müssen vorkommen)
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [offline, setOffline] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const [tab, setTab] = useState(0); // 0 = Originalserie, 1 = Sonderfolgen
+  const [tab, setTab] = useState(0); // 0 = ???, 1 = ??? Kids, 2 = Specials
   const [pageWidth, setPageWidth] = useState(0);
   const [pageHeight, setPageHeight] = useState(0);
   const pagerRef = useRef<ScrollView>(null);
@@ -139,35 +164,68 @@ export default function EpisodeList() {
     }, [reloadKey]),
   );
 
+  // Vibe und Charaktere je Folge: erst Zwischenspeicher, dann Server. Fehlt etwas, bleibt der Filter einfach leer.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      (async () => {
+        const cached = await readTagsCache();
+        if (active && cached) setTags(cached);
+        const fresh = await fetchTags();
+        if (active && fresh) setTags(fresh);
+      })();
+      return () => {
+        active = false;
+      };
+    }, [reloadKey]),
+  );
+
+  const vibeOptions = useMemo(() => optionsFrom(tags, 'vibes'), [tags]);
+  const mitOptions = useMemo(() => optionsFrom(tags, 'characters'), [tags]);
+
   const retry = () => {
     setLoading(true);
     setReloadKey((k) => k + 1);
   };
 
-  const filtersActive = anyFilterActive(filters);
+  const filtersActive = anyFilterActive(filters) || vibes.length > 0 || mit.length > 0;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const cutoff = recentCutoff();
     return episodes.filter((e) => {
       if (q && !(e.title.toLowerCase().includes(q) || e.id.toLowerCase() === q)) return false;
+      if (!matchesTags(tags[e.id], vibes, mit)) return false;
       return matchesFilters(ratings[e.id], filters, cutoff);
     });
-  }, [episodes, query, ratings, filters]);
+  }, [episodes, query, ratings, filters, tags, vibes, mit]);
 
-  // Aktenreiter: Originalserie = Folgen mit regulärer Folgennummer. Sonderfolgen = alles andere
-  // (Specials inkl. Adventskalender, Kurzgeschichten).
+  // Aktenreiter: "???" = Originalserie (reguläre Folgennummer), "??? Kids" = Die drei ??? Kids,
+  // "Specials" = alles andere (Specials inkl. Adventskalender, Kurzgeschichten, DiE DR3i).
   const originals = useMemo(() => filtered.filter((e) => e.type === 'episode'), [filtered]);
-  const specials = useMemo(() => filtered.filter((e) => e.type !== 'episode'), [filtered]);
+  const kids = useMemo(() => filtered.filter((e) => e.type === 'kids'), [filtered]);
+  const specials = useMemo(() => filtered.filter((e) => e.type !== 'episode' && e.type !== 'kids'), [filtered]);
   const tabs = [
-    { key: 'original', label: 'Originalserie', items: originals },
-    { key: 'special', label: 'Sonderfolgen', items: specials },
+    { key: 'original', label: '???', items: originals },
+    { key: 'kids', label: '??? Kids', items: kids },
+    { key: 'special', label: 'Specials', items: specials },
   ];
 
   const goToTab = (index: number) => {
     setTab(index);
     pagerRef.current?.scrollTo({ x: index * pageWidth, animated: true });
   };
+
+  // Suche oder Filter aktiv, aber im aktuellen Reiter gibt es keinen Treffer: zum ersten Reiter mit Treffern springen.
+  // Gibt es im aktuellen Reiter Treffer, bleibt er stehen (der Nutzer kann danach frei wischen).
+  const searching = query.trim() !== '' || filtersActive;
+  useEffect(() => {
+    if (!searching || pageWidth <= 0) return;
+    if (tabs[tab].items.length > 0) return;
+    const target = tabs.findIndex((t) => t.items.length > 0);
+    if (target >= 0) goToTab(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searching, query, originals.length, kids.length, specials.length, pageWidth, vibes, mit, filters]);
 
   const renderCover = ({ item }: { item: Episode }) => {
     const isPending = pending.has(item.id);
@@ -193,35 +251,51 @@ export default function EpisodeList() {
 
   return (
     <View style={styles.container}>
-      <Stack.Screen
-        options={{
-          headerRight: () => (
-            <View style={styles.headerButtons}>
-              <Pressable onPress={() => router.push('/import')}>
-                <Text style={styles.headerLink}>Import</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  void signOutLocal();
-                }}
-              >
-                <Text style={styles.headerLink}>Abmelden</Text>
-              </Pressable>
-            </View>
-          ),
-        }}
-      />
+      <Stack.Screen options={{ headerShown: false }} />
+      <View style={{ paddingTop: insets.top }}>
+        <View style={[styles.topLinks, { top: insets.top + 4 }]}>
+          <Pressable onPress={() => router.push('/import')} hitSlop={8}>
+            <Text style={styles.headerLink}>Import</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              void signOutLocal();
+            }}
+            hitSlop={8}
+          >
+            <Text style={styles.headerLink}>Abmelden</Text>
+          </Pressable>
+        </View>
+        <View style={styles.hero}>
+          <Text style={[styles.heroSmall, { fontSize: 92 * u, lineHeight: 110 * u }]}>Bobs</Text>
+          <Text
+            style={[styles.heroBig, { fontSize: 235 * u, lineHeight: 250 * u }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            accessibilityLabel="Archiv"
+          >
+            <Text style={styles.heroWhite}>AR</Text>
+            <Text style={styles.heroRed}>CH</Text>
+            <Text style={styles.heroBlue}>IV</Text>
+          </Text>
+          <Text style={[styles.heroSub, { fontSize: 82 * u, lineHeight: 100 * u, marginTop: 20 * u }]}>
+            das ???-Fallometer
+          </Text>
+        </View>
+      </View>
       <TextInput
-        style={styles.search}
-        placeholder="Folge suchen …"
+        style={styles.searchPill}
+        placeholder="Suche"
+        placeholderTextColor="#CFE3F0"
         value={query}
         onChangeText={setQuery}
         autoCapitalize="none"
       />
-      <View style={styles.filterRow}>
-        {FILTER_LABELS.map(({ key, label }) => {
-          const active = filters[key as FilterKey];
-          return (
+      <View style={styles.filterBlock}>
+        <View style={styles.filterRow}>
+          {FILTER_LABELS.filter(({ key }) => key === 'recent' || key === 'unheard' || key === 'classic').map(({ key, label }) => {
+            const active = filters[key as FilterKey];
+            return (
             <Pressable
               key={key}
               style={[styles.chip, active && styles.chipActive]}
@@ -229,12 +303,54 @@ export default function EpisodeList() {
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
             >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
+              <Text style={[styles.chipText, active && styles.chipTextActive]}>{CHIP_LABEL[key] ?? label}</Text>
             </Pressable>
-          );
-        })}
+            );
+          })}
+        </View>
+        <View style={styles.filterRow}>
+          <MultiSelectDropdown
+            label="Vibe"
+            triggerText="Vibe ▼"
+            options={vibeOptions}
+            selected={vibes}
+            onToggle={(v) => setVibes((cur) => toggleValue(cur, v))}
+            onClear={() => setVibes([])}
+            emptyText="Noch keine Vibes hinterlegt."
+          />
+          {FILTER_LABELS.filter(({ key }) => key === 'bobcast').map(({ key, label }) => {
+            const active = filters[key as FilterKey];
+            return (
+            <Pressable
+              key={key}
+              style={[styles.chip, active && styles.chipActive]}
+              onPress={() => setFilters((current) => toggleFilter(current, key))}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+            >
+              <Text style={[styles.chipText, active && styles.chipTextActive]}>{CHIP_LABEL[key] ?? label}</Text>
+            </Pressable>
+            );
+          })}
+          <MultiSelectDropdown
+            label="mit"
+            triggerText="mit: ▼"
+            options={mitOptions}
+            selected={mit}
+            onToggle={(v) => setMit((cur) => toggleValue(cur, v))}
+            onClear={() => setMit([])}
+            emptyText="Noch keine Charaktere hinterlegt."
+          />
+        </View>
         {filtersActive ? (
-          <Pressable onPress={() => setFilters(noFilters)} accessibilityLabel="Filter zurücksetzen">
+          <Pressable
+            onPress={() => {
+              setFilters(noFilters);
+              setVibes([]);
+              setMit([]);
+            }}
+            accessibilityLabel="Filter zurücksetzen"
+          >
             <Text style={styles.resetLink}>Zurücksetzen</Text>
           </Pressable>
         ) : null}
@@ -259,25 +375,26 @@ export default function EpisodeList() {
       <View style={styles.tabRow}>
         {tabs.map((t, index) => {
           const active = tab === index;
+          // Der gewählte Reiter liegt ganz vorn (beide Ecken sichtbar), die anderen schieben sich je weiter weg, desto weiter hinten.
           return (
             <Pressable
               key={t.key}
-              style={[styles.fileTab, active ? styles.fileTabActive : styles.fileTabInactive]}
+              style={[
+                styles.fileTab,
+                { backgroundColor: TAB_COLORS[index], marginLeft: index === 0 ? 0 : -28, zIndex: 10 - Math.abs(index - tab) },
+              ]}
               onPress={() => goToTab(index)}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
-              accessibilityLabel={`${t.label}, ${t.items.length} Folgen`}
+              accessibilityLabel={`${t.label === '???' ? 'Die drei Fragezeichen' : t.label}, ${t.items.length} Folgen`}
             >
               <Text style={[styles.fileTabText, active && styles.fileTabTextActive]}>{t.label}</Text>
-              <View style={[styles.countBadge, active && styles.countBadgeActive]}>
-                <Text style={[styles.countText, active && styles.countTextActive]}>{t.items.length}</Text>
-              </View>
             </Pressable>
           );
         })}
       </View>
       <View
-        style={[styles.folder, tab === 0 && styles.folderFlatLeft, tab === tabs.length - 1 && styles.folderFlatRight]}
+        style={[styles.folder, { backgroundColor: TAB_COLORS[tab] ?? '#FFFFFF' }]}
         onLayout={(e) => {
           // Die Unterseiten brauchen eine feste Größe, damit die Listen darin scrollen und Zellen sich einteilen.
           setPageWidth(Math.floor(e.nativeEvent.layout.width) - 1 * 2);
@@ -317,7 +434,7 @@ export default function EpisodeList() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: PAGE_BG },
   search: {
     margin: 12,
     marginBottom: 6,
@@ -328,50 +445,43 @@ const styles = StyleSheet.create({
     padding: 10,
     fontSize: 16,
   },
-  filterRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 6 },
-  chip: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: 16, paddingVertical: 6, paddingHorizontal: 12 },
-  chipActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
-  chipText: { fontSize: 13, color: colors.textSoft },
-  chipTextActive: { color: colors.accentText, fontWeight: '700' },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 10, paddingHorizontal: 12 },
+  chip: { backgroundColor: CHIP_BG, borderRadius: 16, paddingVertical: 6, paddingHorizontal: 14, borderWidth: 1, borderColor: 'transparent' },
+  chipActive: { borderColor: BLUE, backgroundColor: 'rgba(0, 163, 224, 0.28)' },
+  chipText: { fontSize: 14, color: CHIP_TEXT },
+  chipTextActive: { color: '#FFFFFF', fontWeight: '700' },
+  topLinks: { position: 'absolute', right: 16, flexDirection: 'row', gap: 16, zIndex: 5 },
+  hero: { alignItems: 'center', paddingHorizontal: 16, paddingTop: 28 },
+  heroSmall: { color: '#FFFFFF', fontWeight: '800' },
+  heroBig: { fontWeight: '900', color: '#FFFFFF', textShadowColor: 'rgba(0,0,0,0.6)', textShadowOffset: { width: 2, height: 3 }, textShadowRadius: 3 },
+  heroWhite: { color: '#FFFFFF' },
+  heroRed: { color: RED },
+  heroBlue: { color: BLUE },
+  heroSub: { color: '#FFFFFF', fontWeight: '400' },
+  searchPill: { alignSelf: 'center', width: '56%', marginTop: 16, backgroundColor: FIELD_BG, borderRadius: 20, paddingVertical: 8, paddingHorizontal: 16, fontSize: 18, textAlign: 'center' },
+  filterBlock: { alignItems: 'center', gap: 8, marginTop: 16, marginBottom: 8 },
   resetLink: { color: colors.accentText, fontSize: 13, fontWeight: '600', paddingVertical: 6 },
   // Aktenreiter: Reiter oben, Mappe darunter. Der aktive Reiter hat die Farbe der Mappe und verdeckt deren Oberkante.
-  tabRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 4, marginHorizontal: 8, zIndex: 1 },
+  tabRow: { flexDirection: 'row', alignItems: 'flex-end', marginTop: 8, zIndex: 1 },
   fileTab: {
     flex: 1,
-    flexDirection: 'row',
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderBottomWidth: 0,
-    borderTopLeftRadius: 14,
-    borderTopRightRadius: 14,
+    borderTopLeftRadius: 34,
+    borderTopRightRadius: 34,
     paddingHorizontal: 10,
   },
-  fileTabActive: { height: 46, backgroundColor: colors.surface, borderColor: colors.border, marginBottom: -1 },
-  fileTabInactive: { height: 38, backgroundColor: colors.background, borderColor: colors.border },
-  fileTabText: { fontSize: 15, fontWeight: '600', color: colors.muted },
-  fileTabTextActive: { color: colors.text, fontWeight: '700' },
+  fileTabText: { fontSize: 17, fontWeight: '600', color: '#000000' },
+  fileTabTextActive: { fontWeight: '800' },
   countBadge: { minWidth: 24, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 10, backgroundColor: colors.surface, alignItems: 'center' },
   countBadgeActive: { backgroundColor: colors.accent },
   countText: { fontSize: 12, fontWeight: '700', color: colors.muted },
   countTextActive: { color: '#fff' },
-  folder: {
-    flex: 1,
-    marginHorizontal: 8,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderBottomWidth: 0,
-    borderColor: colors.border,
-    borderTopLeftRadius: 14,
-    borderTopRightRadius: 14,
-    overflow: 'hidden',
-  },
-  folderFlatLeft: { borderTopLeftRadius: 0 },
-  folderFlatRight: { borderTopRightRadius: 0 },
+  folder: { flex: 1, overflow: 'hidden' },
   cover: { flex: 1, borderRadius: 8, backgroundColor: colors.surfaceAlt },
   headerButtons: { flexDirection: 'row', gap: 18 },
-  headerLink: { color: colors.accentText, fontSize: 16 },
+  headerLink: { color: CHIP_TEXT, fontSize: 14 },
   offlineBox: { marginHorizontal: 12, marginBottom: 6, padding: 12, borderRadius: 8, backgroundColor: colors.warnBg, gap: 6 },
   offlineText: { color: colors.warnText, fontSize: 15 },
   errorBox: { marginHorizontal: 12, marginBottom: 6, padding: 12, borderRadius: 8, backgroundColor: colors.dangerBg, gap: 6 },

@@ -26,7 +26,7 @@ export const SOURCES = {
   kids: { files: ['Kids.json'], keys: ['kids', 'serie'] },
   dr3i: { files: ['DiE_DR3i.json', 'Die_DR3i.json', 'die_dr3i.json', 'DiE-DR3i.json'], keys: ['die_dr3i', 'dr3i', 'serie'] },
 };
-const COMPARED_FIELDS = ['title', 'release_year', 'release_date', 'author', 'duration_ms', 'cast_list', 'dmd_id'];
+const COMPARED_FIELDS = ['title', 'release_year', 'release_date', 'author', 'duration_ms', 'cast_list', 'dmd_id', 'is_advent'];
 const TYPE_NAMES = { episode: 'Originalserie', special: 'Specials', kurz: 'Kurzgeschichten', dr3i: 'DiE DR3i', kids: 'Kids' };
 
 // ---------------------------------------------------------------------------
@@ -134,7 +134,11 @@ export function mapItem(type, entry) {
   const number = Number.isFinite(Number(entry.nummer)) && Number(entry.nummer) > 0 ? Number(entry.nummer) : null;
   const prefix = type === 'dr3i' ? 'DiE DR3i' : 'Kids';
   const title = number ? `${prefix} ${number}: ${raw}` : raw;
-  return { type, number, title, fields: baseFields(entry, title), sources: coverSources(entry) };
+  const fields = baseFields(entry, title);
+  // Kids-Adventskalender erkennen: "Adventskalender" im Titel oder im Datenpfad der Quelle. Nur "true" wird gesetzt,
+  // ein von Hand gesetztes Kennzeichen wird nie zurückgenommen.
+  if (type === 'kids' && (/adventskalender/i.test(raw) || /adventskalender/i.test(str(entry?.links?.json)))) fields.is_advent = true;
+  return { type, number, title, fields, sources: coverSources(entry) };
 }
 
 // Kurzgeschichten-Sammlung: jeder Teil ist eine eigene Geschichte, alle Teile teilen sich das Cover der Sammlung.
@@ -371,10 +375,10 @@ async function loadExisting(supabase) {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase
       .from('episodes')
-      .select('id,type,title,release_year,release_date,author,duration_ms,cover_path,cast_list,dmd_id')
+      .select('id,type,title,release_year,release_date,author,duration_ms,cover_path,cast_list,dmd_id,is_advent')
       .range(from, from + 999);
     if (error) {
-      const hint = /dmd_id/.test(error.message) ? ' – Bitte zuerst migration-dmd-id.sql im Supabase SQL Editor ausführen.' : '';
+      const hint = /dmd_id|is_advent/.test(error.message) ? ' – Bitte zuerst migration-dmd-id.sql und migration-advent.sql im Supabase SQL Editor ausführen.' : '';
       throw new Error(`Folgen laden: ${error.message}${hint}`);
     }
     rows.push(...(data ?? []));

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
 import { Text, TextInput } from '@/components/Themed';
 import { colors, FLOATING_BAR_CLEARANCE } from '@/lib/theme';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { CharacterInput, DropdownScrollView, type CharacterOption } from '@/components/CharacterInput';
+import { ADVENT_DAYS, aggregateAdvent, byDay, meanOverall, rowScores, type DayRow } from '@/lib/advent';
 import { coverUrl } from '@/lib/covers';
 import {
   cacheSavedRating,
@@ -93,6 +95,27 @@ function castOptions(raw: unknown): CharacterOption[] {
   return out;
 }
 
+// Komplette Sprecherliste (Rolle, Sprecher, ggf. Pseudonym) für den Reiter "Infos".
+function fullCast(raw: unknown): Array<{ role: string; speaker: string; pseudonym: string }> {
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{ role: string; speaker: string; pseudonym: string }> = [];
+  for (const entry of raw) {
+    const e = entry as { rolle?: unknown; sprecher?: unknown; pseudonym?: unknown } | null;
+    const role = typeof e?.rolle === 'string' ? e.rolle.trim() : '';
+    const speaker = typeof e?.sprecher === 'string' ? e.sprecher.trim() : '';
+    if (!role && !speaker) continue;
+    out.push({ role, speaker, pseudonym: typeof e?.pseudonym === 'string' ? e.pseudonym.trim() : '' });
+  }
+  return out;
+}
+
+function formatDuration(ms: number): string {
+  const minutes = Math.round(ms / 60000);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h > 0 ? `${h} Std. ${pad(m)} Min.` : `${m} Min.`;
+}
+
 type OtherRating = {
   userId: string;
   name: string;
@@ -166,6 +189,15 @@ function mapOtherRating(r: Row): OtherRating {
   };
 }
 
+// Gesamtrating wie in der Statistik: Atmosphäre + Story + Charakterdynamik + Wiederhörenswert + Nostalgie, geteilt durch 5.
+// Ohne Punkte in diesen Kategorien gibt es (noch) kein Gesamtrating.
+function overall(s: Scores): number | null {
+  const sum = s.atmosphere + s.story + s.character_dynamics + s.replay_value + s.nostalgia;
+  const rated = s.atmosphere > 0 || s.story > 0 || s.character_dynamics > 0 || s.replay_value > 0 || s.nostalgia !== 0;
+  return rated ? sum / 5 : null;
+}
+const formatRating = (v: number | null) => (v === null ? '–' : `${v.toFixed(1)}/5`);
+
 function mapComment(c: Row): Comment {
   return {
     id: c.id as string,
@@ -218,6 +250,16 @@ export default function EpisodeDetail() {
 
   const [title, setTitle] = useState('');
   const [cover, setCover] = useState('');
+  const [author, setAuthor] = useState('');
+  const [year, setYear] = useState<number | null>(null);
+  const [releaseDate, setReleaseDate] = useState('');
+  const [durationMs, setDurationMs] = useState(0);
+  const [castList, setCastList] = useState<Array<{ role: string; speaker: string; pseudonym: string }>>([]);
+  const [isAdvent, setIsAdvent] = useState(false);
+  const [adventRows, setAdventRows] = useState<Record<number, DayRow>>({});
+  const [day, setDay] = useState(0); // 0 = noch kein Tag gewählt
+  const { width: screenWidth } = useWindowDimensions();
+  const [section, setSection] = useState(0); // 0 = Bewertung, 1 = Kommentare, 2 = Infos
   const [characters, setCharacters] = useState<CharacterOption[]>([]);
   const [scores, setScores] = useState<Scores>(EMPTY_SCORES);
   const [favorite, setFavorite] = useState('');
@@ -284,7 +326,11 @@ export default function EpisodeDetail() {
       if (!ep) return false;
       setTitle(ep.title as string);
       setCover(coverUrl(ep.cover_path as string | null));
+      setAuthor(typeof ep.author === 'string' ? ep.author.trim() : '');
+      setYear(typeof ep.release_year === 'number' ? ep.release_year : null);
       setCharacters(castOptions(ep.cast_list));
+      setDurationMs(Number(ep.duration_ms) > 0 ? Number(ep.duration_ms) : 0);
+      setCastList(fullCast(ep.cast_list));
       return true;
     };
 
@@ -354,6 +400,158 @@ export default function EpisodeDetail() {
       unsubscribe?.();
     };
   }, [id, applyMine]);
+
+  // Zusatzangaben der Folge, die nicht im Katalog-Zwischenspeicher stehen: Erscheinungsdatum und Adventskalender-Kennzeichen.
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    const key = `cache:episode-extra:${id}`;
+    (async () => {
+      try {
+        const cached = await AsyncStorage.getItem(key);
+        if (active && cached) {
+          const j = JSON.parse(cached) as { date?: string; advent?: boolean };
+          if (typeof j.date === 'string') setReleaseDate(j.date);
+          setIsAdvent(j.advent === true);
+        }
+      } catch {
+        /* Zwischenspeicher ist nur ein Zusatz */
+      }
+      try {
+        let res = await supabase.from('episodes').select('release_date,is_advent').eq('id', id).maybeSingle();
+        if (res.error) {
+          // Spalte is_advent fehlt noch (Migration nicht ausgeführt): wenigstens das Datum laden.
+          res = (await supabase.from('episodes').select('release_date').eq('id', id).maybeSingle()) as typeof res;
+        }
+        const data = res.data as { release_date?: string | null; is_advent?: boolean } | null;
+        if (active && !res.error && data) {
+          const date = typeof data.release_date === 'string' ? data.release_date : '';
+          const advent = data.is_advent === true;
+          setReleaseDate(date);
+          setIsAdvent(advent);
+          AsyncStorage.setItem(key, JSON.stringify({ date, advent })).catch(() => {});
+        }
+      } catch {
+        /* offline: gespeicherter Wert */
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  // Adventskalender: eigene Tagesbewertungen laden (erst Zwischenspeicher, dann Server).
+  useEffect(() => {
+    if (!id || !userId || !isAdvent) return;
+    let active = true;
+    const key = `cache:advent:${userId}:${id}`;
+    (async () => {
+      try {
+        const cached = await AsyncStorage.getItem(key);
+        if (active && cached) setAdventRows(JSON.parse(cached) as Record<number, DayRow>);
+      } catch {
+        /* Zwischenspeicher ist nur ein Zusatz */
+      }
+      try {
+        const { data, error } = await supabase.from('advent_ratings').select('*').eq('user_id', userId).eq('episode_id', id);
+        if (active && !error && data) {
+          const map = byDay(data as DayRow[]);
+          setAdventRows(map);
+          AsyncStorage.setItem(key, JSON.stringify(map)).catch(() => {});
+        }
+      } catch {
+        /* offline: Zwischenspeicher */
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [id, userId, isAdvent]);
+
+  const resetForm = () => {
+    setScores(EMPTY_SCORES);
+    setFavorite('');
+    setDescription('');
+    setIsClassic(false);
+    setMostHated('');
+    setBobcast(false);
+    setPlayCount(0);
+    setFirstHeard('');
+    setLastHeard('');
+    setRatedOn('');
+    setRatedTime('');
+    setNotes({});
+  };
+
+  // Tag wählen: Bewertung dieses Tages in das Formular laden (oder leeres Formular).
+  const selectDay = (n: number) => {
+    setDay(n);
+    const row = adventRows[n];
+    if (row) applyMine(row);
+    else resetForm();
+  };
+
+  // Speichert die Bewertung des gewählten Tages und aktualisiert danach die Gesamtbewertung der Folge
+  // (Mittelwert der bewerteten Tage) in der normalen Bewertungstabelle. Braucht eine Internetverbindung.
+  const saveAdvent = async () => {
+    if (!id || day < 1) return;
+    setSaving(true);
+    const existingDay = adventRows[day];
+    const payload: Row = {
+      user_id: userId,
+      episode_id: id,
+      day,
+      ...scores,
+      favorite_character: favorite.trim(),
+      most_hated_character: mostHated.trim(),
+      description: description.trim(),
+      is_classic: isClassic,
+      heard_in_bobcast: bobcast,
+      play_count: playCount,
+      first_heard_on: firstHeard || null,
+      last_heard_on: lastHeard || null,
+      notes: Object.fromEntries(
+        SCORES.map(({ noteKey }) => [noteKey, (notes[noteKey] ?? '').trim()] as const).filter(([, text]) => text !== ''),
+      ),
+    };
+    if (!existingDay) {
+      payload.rated_on = firstHeard || todayIso();
+      payload.rated_time = nowHHMM();
+    }
+    try {
+      const saved = await supabase.from('advent_ratings').upsert(payload, { onConflict: 'user_id,episode_id,day' });
+      if (saved.error) throw new Error(saved.error.message);
+
+      const all = await supabase.from('advent_ratings').select('*').eq('user_id', userId).eq('episode_id', id);
+      if (all.error) throw new Error(all.error.message);
+      const rows = (all.data ?? []) as DayRow[];
+      const map = byDay(rows);
+      setAdventRows(map);
+      AsyncStorage.setItem(`cache:advent:${userId}:${id}`, JSON.stringify(map)).catch(() => {});
+
+      const aggregate: Row = { user_id: userId, episode_id: id, ...aggregateAdvent(rows) };
+      if (!hasRating) {
+        aggregate.rated_on = (payload.rated_on as string | undefined) ?? todayIso();
+        aggregate.rated_time = (payload.rated_time as string | undefined) ?? nowHHMM();
+      }
+      const total = await supabase.from('ratings').upsert(aggregate, { onConflict: 'user_id,episode_id' });
+      if (total.error) throw new Error(total.error.message);
+      await cacheSavedRating(userId, id, aggregate);
+      setHasRating(true);
+      setRatedOn(existingDay ? ratedOn : (payload.rated_on as string));
+      setRatedTime(existingDay ? ratedTime : (payload.rated_time as string));
+      Alert.alert('Gespeichert', `Tag ${day} ist gespeichert. Du kannst jetzt einen weiteren Tag wählen.`);
+    } catch (e) {
+      const message = String(e instanceof Error ? e.message : e);
+      Alert.alert(
+        'Speichern fehlgeschlagen',
+        isNetworkError(message)
+          ? 'Adventskalender-Bewertungen brauchen eine Internetverbindung. Bitte versuche es online erneut.'
+          : message,
+      );
+    }
+    setSaving(false);
+  };
 
   const save = async () => {
     if (!id) return;
@@ -439,6 +637,7 @@ export default function EpisodeDetail() {
     }
     setNewComment('');
     await reloadComments();
+    setSection(1); // gleich zum Ergebnis wechseln
   };
 
   const deleteComment = (commentId: string) => {
@@ -468,6 +667,19 @@ export default function EpisodeDetail() {
     ]);
   };
 
+  // Kopfbereich: eigenes Gesamtrating (live, auch während der Eingabe) und Durchschnitt aller Nutzer.
+  const myOverall = isAdvent
+    ? meanOverall([
+        ...Object.entries(adventRows)
+          .filter(([d]) => Number(d) !== day)
+          .map(([, r]) => rowScores(r)),
+        ...(day > 0 ? [scores] : []),
+      ])
+    : overall(scores);
+  const allOveralls = [myOverall, ...others.map((o) => overall(o.scores))].filter((v): v is number => v !== null);
+  const avgOverall = allOveralls.length > 0 ? allOveralls.reduce((t, v) => t + v, 0) / allOveralls.length : null;
+  const metaLine = [author, year ? String(year) : ''].filter(Boolean).join(' · ');
+
   if (loading) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -488,14 +700,49 @@ export default function EpisodeDetail() {
   }
 
   return (
+    <View style={styles.screen}>
+    <Stack.Screen options={{ title: 'Bewertung' }} />
+    {/* Fester Kopfbereich: bleibt beim Scrollen sichtbar */}
+    <View style={styles.header}>
+      {metaLine ? <Text style={styles.metaLine}>{metaLine}</Text> : null}
+      {cover ? (
+        <Image source={{ uri: cover }} style={styles.cover} contentFit="cover" transition={150} accessibilityLabel={`Titelbild: ${title}`} />
+      ) : (
+        <View style={styles.cover} />
+      )}
+      <View style={styles.ratingRow}>
+        <View style={styles.ratingBox}>
+          <Text style={styles.ratingLabel}>Mein Rating</Text>
+          <Text style={styles.ratingValue}>{formatRating(myOverall)}</Text>
+        </View>
+        <View style={styles.ratingBox}>
+          <Text style={styles.ratingLabel}>Ø alle Nutzer</Text>
+          <Text style={styles.ratingValue}>{formatRating(avgOverall)}</Text>
+          {allOveralls.length > 0 ? (
+            <Text style={styles.ratingCount}>{allOveralls.length === 1 ? '1 Bewertung' : `${allOveralls.length} Bewertungen`}</Text>
+          ) : null}
+        </View>
+      </View>
+    </View>
+    <View style={styles.tabBar}>
+      {(['Bewertung', comments.length > 0 ? `Kommentare (${comments.length})` : 'Kommentare', 'Infos'] as const).map((label, index) => (
+        <Pressable
+          key={index}
+          style={[styles.tabButton, section === index && styles.tabButtonActive]}
+          onPress={() => setSection(index)}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: section === index }}
+        >
+          <Text style={[styles.tabText, section === index && styles.tabTextActive]}>{label}</Text>
+        </Pressable>
+      ))}
+    </View>
     <DropdownScrollView
-      style={styles.screen}
+      style={styles.scroll}
       contentContainerStyle={styles.container}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
-      <Stack.Screen options={{ title: 'Bewertung' }} />
-      {cover ? <Image source={{ uri: cover }} style={styles.cover} contentFit="cover" transition={150} /> : null}
       <Text style={styles.title}>{title}</Text>
       {offlineNote ? (
         <Text style={styles.banner}>Offline – es wird der zuletzt gespeicherte Stand angezeigt.</Text>
@@ -507,7 +754,39 @@ export default function EpisodeDetail() {
       ) : null}
       {loadError ? <Text style={styles.errorText}>{loadError}</Text> : null}
 
-      <Text style={styles.section}>Meine Bewertung</Text>
+      {section === 0 ? (
+        <>
+      {isAdvent ? (
+        <>
+          <Text style={styles.section}>Adventskalender</Text>
+          <Text style={styles.muted}>
+            Wähle einen Tag und bewerte ihn. Die Gesamtbewertung der Folge ist der Mittelwert der Gesamtbewertungen aller bewerteten
+            Tage ({Object.values(adventRows).filter((r) => meanOverall([rowScores(r)]) !== null).length} von 24).
+          </Text>
+          <View style={styles.dayGrid}>
+            {ADVENT_DAYS.map((n) => {
+              const cell = Math.floor((screenWidth - 32 - 8 * 5) / 6);
+              const rated = !!adventRows[n];
+              return (
+                <Pressable
+                  key={n}
+                  style={[styles.dayCell, { width: cell, height: cell }, rated && styles.dayCellRated, day === n && styles.dayCellActive]}
+                  onPress={() => selectDay(n)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Tag ${n}${rated ? ', bewertet' : ''}`}
+                  accessibilityState={{ selected: day === n }}
+                >
+                  <Text style={[styles.dayText, (rated || day === n) && styles.dayTextOn]}>{n}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {day === 0 ? <Text style={styles.muted}>Bitte zuerst einen Tag auswählen.</Text> : null}
+        </>
+      ) : null}
+      {!isAdvent || day > 0 ? (
+        <>
+      <Text style={styles.section}>{isAdvent ? `Tag ${day} – Meine Bewertung` : 'Meine Bewertung'}</Text>
       {ratedOn ? (
         <Text style={styles.muted}>
           Bewertet am {formatIsoDate(ratedOn)}
@@ -581,10 +860,29 @@ export default function EpisodeDetail() {
         <Switch value={isClassic} onValueChange={setIsClassic} trackColor={{ false: colors.border, true: colors.accent }} />
       </View>
 
-      <Pressable style={styles.button} onPress={save} disabled={saving}>
+      <Pressable style={styles.button} onPress={isAdvent ? saveAdvent : save} disabled={saving}>
         {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Speichern</Text>}
       </Pressable>
 
+        </>
+      ) : null}
+
+      <Text style={styles.section}>Kommentar schreiben</Text>
+      <TextInput
+        style={[styles.input, { minHeight: 70, textAlignVertical: 'top' }]}
+        placeholder="Kommentar schreiben …"
+        value={newComment}
+        onChangeText={setNewComment}
+        multiline
+        maxLength={2000}
+      />
+      <Pressable style={styles.button} onPress={postComment} disabled={posting || !newComment.trim()}>
+        {posting ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Senden</Text>}
+      </Pressable>
+        </>
+      ) : null}
+      {section === 1 ? (
+        <>
       <Text style={styles.section}>Bewertungen der anderen</Text>
       {others.length === 0 ? (
         <Text style={styles.muted}>Noch niemand sonst hat diese Folge bewertet.</Text>
@@ -652,25 +950,82 @@ export default function EpisodeDetail() {
         </View>
       ))}
 
-      <TextInput
-        style={[styles.input, { minHeight: 70, textAlignVertical: 'top' }]}
-        placeholder="Kommentar schreiben …"
-        value={newComment}
-        onChangeText={setNewComment}
-        multiline
-        maxLength={2000}
-      />
-      <Pressable style={styles.button} onPress={postComment} disabled={posting || !newComment.trim()}>
-        {posting ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Senden</Text>}
-      </Pressable>
+        </>
+      ) : null}
+      {section === 2 ? (
+        <>
+          <Text style={styles.section}>Informationen</Text>
+          <View style={styles.infoCard}>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Erscheinungsdatum</Text>
+              <Text style={styles.infoValue}>
+                {releaseDate ? formatIsoDate(releaseDate.slice(0, 10)) : year ? String(year) : '–'}
+              </Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Spieldauer</Text>
+              <Text style={styles.infoValue}>{durationMs > 0 ? formatDuration(durationMs) : '–'}</Text>
+            </View>
+            {author ? (
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Autor</Text>
+                <Text style={styles.infoValue}>{author}</Text>
+              </View>
+            ) : null}
+          </View>
+
+          <Text style={styles.section}>Sprecherliste</Text>
+          {castList.length === 0 ? (
+            <Text style={styles.muted}>Für diese Folge ist noch keine Sprecherliste hinterlegt.</Text>
+          ) : (
+            <View style={styles.infoCard}>
+              {castList.map((c, index) => (
+                <View key={`${c.role}-${c.speaker}-${index}`} style={styles.infoRow}>
+                  <Text style={styles.castRole}>{c.role || '–'}</Text>
+                  <Text style={styles.castSpeaker}>
+                    {c.speaker || '–'}
+                    {c.pseudonym ? ` (als ${c.pseudonym})` : ''}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </>
+      ) : null}
     </DropdownScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   container: { padding: 16, gap: 8, paddingBottom: FLOATING_BAR_CLEARANCE + 16 },
-  cover: { width: 220, height: 220, borderRadius: 12, alignSelf: 'center', marginVertical: 8, backgroundColor: colors.surfaceAlt },
+  scroll: { flex: 1, backgroundColor: colors.background },
+  header: { alignItems: 'center', gap: 8, paddingTop: 8, paddingBottom: 10, paddingHorizontal: 16, backgroundColor: colors.background, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  metaLine: { color: colors.muted, fontSize: 14, textAlign: 'center' },
+  cover: { width: 220, height: 220, borderRadius: 12, alignSelf: 'center', backgroundColor: colors.surfaceAlt },
+  ratingRow: { flexDirection: 'row', gap: 12, alignSelf: 'stretch' },
+  ratingBox: { flex: 1, alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingVertical: 8, backgroundColor: colors.surface },
+  ratingLabel: { color: colors.muted, fontSize: 12 },
+  ratingValue: { color: colors.accentText, fontSize: 22, fontWeight: '800' },
+  tabBar: { flexDirection: 'row', gap: 6, marginHorizontal: 12, marginTop: 10, marginBottom: 2, padding: 4, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  tabButton: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 9, borderRadius: 9 },
+  tabButtonActive: { backgroundColor: colors.accent },
+  tabText: { fontSize: 14, fontWeight: '600', color: colors.textSoft },
+  tabTextActive: { color: '#fff', fontWeight: '800' },
+  infoCard: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.surface, paddingHorizontal: 12 },
+  infoRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  infoLabel: { color: colors.muted, fontSize: 15 },
+  infoValue: { fontSize: 15, fontWeight: '600', flexShrink: 1, textAlign: 'right' },
+  castRole: { flex: 1, color: colors.accentText, fontSize: 15, fontWeight: '600' },
+  castSpeaker: { flex: 1, fontSize: 15, textAlign: 'right' },
+  dayGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  dayCell: { borderRadius: 10, borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  dayCellRated: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+  dayCellActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+  dayText: { fontSize: 16, color: colors.textSoft },
+  dayTextOn: { color: '#fff', fontWeight: '800' },
+  ratingCount: { color: colors.muted, fontSize: 11 },
   title: { fontSize: 20, fontWeight: '700', marginBottom: 4 },
   section: { fontSize: 18, fontWeight: '700', marginTop: 20 },
   label: { fontSize: 15, fontWeight: '600', marginTop: 8 },

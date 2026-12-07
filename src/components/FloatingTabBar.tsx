@@ -73,11 +73,13 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
             const focused = state.index === index;
             const color = focused ? '#ffffff' : 'rgba(255, 255, 255, 0.72)';
 
+            // Je Tab die eigene Navigation nutzen (steht in jeder Version zur Verfügung); "navigation" der Leiste nur als Ersatz.
+            const nav = descriptors[route.key]?.navigation ?? navigation;
             const onPress = () => {
-              const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-              if (!focused && !event.defaultPrevented) navigation.navigate(route.name, route.params);
+              const event = nav?.emit?.({ type: 'tabPress', target: route.key, canPreventDefault: true });
+              if (!focused && !event?.defaultPrevented) nav?.navigate?.(route.name, route.params);
             };
-            const onLongPress = () => navigation.emit({ type: 'tabLongPress', target: route.key });
+            const onLongPress = () => nav?.emit?.({ type: 'tabLongPress', target: route.key });
 
             return (
               <Fragment key={route.key}>
