@@ -1,0 +1,46 @@
+# Holt neue Folgen automatisch aus den öffentlichen Daten von dreimetadaten.de in die App-Datenbank.
+# Läuft jede Nacht. Manuell starten: Actions -> "Sync Episodes" -> Run workflow
+# (beim manuellen Start ist "Nur prüfen" vorausgewählt, dann wird nichts geschrieben).
+#
+# Benötigt zwei Repository-Secrets (Settings -> Secrets and variables -> Actions):
+#   SUPABASE_URL          z. B. https://hxlqthkpcuskcpjfwleh.supabase.co  (ohne /rest/v1/)
+#   SUPABASE_SECRET_KEY   der geheime Schlüssel (service_role / secret key)
+name: Sync Episodes
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Nur prüfen, nichts schreiben'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-episodes
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        working-directory: scripts
+        run: npm install --no-audit --no-fund
+
+      - name: Sync episodes
+        run: node scripts/sync-episodes.mjs ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '--dry' || '' }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}

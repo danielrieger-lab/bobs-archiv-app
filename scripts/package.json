@@ -1,0 +1,10 @@
+{
+  "name": "bobs-archiv-sync",
+  "private": true,
+  "type": "module",
+  "description": "Automatischer Folgen-Sync (nur fuer GitHub Actions bzw. lokale Aufrufe, nicht Teil der App)",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "sharp": "^0.34.2"
+  }
+}
