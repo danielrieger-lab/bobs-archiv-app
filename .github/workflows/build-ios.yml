@@ -1,15 +1,25 @@
 # Baut eine UNSIGNIERTE .ipa fuer Sideloading (Sideloadly / AltStore).
 # Start: GitHub -> Reiter "Actions" -> "Build iOS sideload IPA" -> "Run workflow".
-# Ergebnis: Unter dem fertigen Lauf bei "Artifacts" die Datei "bobs-archiv-ipa" herunterladen (ZIP mit der .ipa).
+# Ergebnis:
+#  - Immer: unter dem fertigen Lauf bei "Artifacts" die Datei "bobs-archiv-ipa" (ZIP mit der .ipa).
+#  - Nur bei Laeufen auf "main": zusaetzlich ein GitHub-Release "build-<Nummer>" mit BobsArchiv.ipa und der
+#    AltStore-Quelle source.json. AltStore findet neue Builds dann selbst ueber diese feste Adresse:
+#    https://github.com/danielrieger-lab/bobs-archiv-app/releases/latest/download/source.json
+#    (Einrichtung: docs/altstore.md)
 name: Build iOS sideload IPA
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write # zum Anlegen des Releases
+
 jobs:
   build:
     runs-on: macos-latest
     timeout-minutes: 60
+    env:
+      PUBLISH_RELEASE: ${{ github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -30,6 +40,18 @@ jobs:
 
       - name: Check JS bundle (zeigt Import-/Syntaxfehler frueh und lesbar)
         run: npx expo export --platform ios
+
+      # Jeder Lauf bekommt eine eigene, steigende Buildnummer (CFBundleVersion). Daran erkennt AltStore Updates.
+      # Nur fuer diesen Lauf, app.json im Repo bleibt unveraendert.
+      - name: Set build number
+        run: |
+          node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            cfg.expo.ios = { ...cfg.expo.ios, buildNumber: process.env.GITHUB_RUN_NUMBER };
+            fs.writeFileSync("app.json", JSON.stringify(cfg, null, 2));
+            console.log("ios.buildNumber =", cfg.expo.ios.buildNumber);
+          '
 
       - name: Generate native iOS project (Expo prebuild)
         run: npx expo prebuild --platform ios
@@ -72,3 +94,27 @@ jobs:
           name: bobs-archiv-ipa
           path: BobsArchiv.ipa
           if-no-files-found: error
+
+      - name: Create AltStore source
+        if: env.PUBLISH_RELEASE == 'true'
+        run: |
+          APP=$(ls -d build/App.xcarchive/Products/Applications/*.app | head -n1)
+          plutil -convert json -o Info.json "$APP/Info.plist"
+          TAG="build-${GITHUB_RUN_NUMBER}"
+          node scripts/altstore-source.mjs Info.json BobsArchiv.ipa \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/BobsArchiv.ipa" \
+            source.json
+          cat source.json
+
+      - name: Publish GitHub release
+        if: env.PUBLISH_RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" BobsArchiv.ipa source.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Build ${GITHUB_RUN_NUMBER}" \
+            --notes "Automatischer Build aus ${GITHUB_SHA::7}. In AltStore als Update verfuegbar." \
+            --latest
