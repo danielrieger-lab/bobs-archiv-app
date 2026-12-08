@@ -16,12 +16,15 @@ import { supabase } from '@/lib/supabase';
 export type Row = Record<string, any>;
 
 export type OutboxItem = { episodeId: string; payload: Row; queuedAt: string };
+// Gesamtratings aller anderen Accounts zu einer Folge (Freunde und Nicht-Freunde), ohne die eigene Bewertung.
+export type RatingSummary = { sum: number; count: number };
 
 const KEY_UID = 'cache:uid';
 const KEY_EPISODES = 'cache:episodes';
 const keyRatings = (uid: string) => `cache:ratings:${uid}`;
 const keyOthers = (uid: string, episodeId: string) => `cache:others:${uid}:${episodeId}`;
 const keyComments = (uid: string, episodeId: string) => `cache:comments:${uid}:${episodeId}`;
+const keySummary = (uid: string, episodeId: string) => `cache:summary:${uid}:${episodeId}`;
 const keyOutbox = (uid: string) => `outbox:${uid}`;
 
 export const EPISODE_COLUMNS = 'id,type,title,release_year,cover_path,cast_list,duration_ms,author';
@@ -214,6 +217,28 @@ export async function fetchOthers(uid: string, episodeId: string): Promise<{ dat
     if (error) return { data: null, error: error.message };
     await writeJson(keyOthers(uid, episodeId), data);
     return { data: (data ?? []) as Row[], error: '' };
+  } catch (e) {
+    return { data: null, error: String(e) };
+  }
+}
+
+// Durchschnitt aller Nutzer: Summe und Anzahl der Gesamtratings aller anderen Accounts (Datenbankfunktion
+// episode_rating_summary). Die eigene Bewertung rechnet der Bildschirm selbst dazu.
+export function readRatingSummary(uid: string, episodeId: string): Promise<RatingSummary | null> {
+  return readJson<RatingSummary>(keySummary(uid, episodeId));
+}
+
+export async function fetchRatingSummary(
+  uid: string,
+  episodeId: string,
+): Promise<{ data: RatingSummary | null; error: string }> {
+  try {
+    const { data, error } = await supabase.rpc('episode_rating_summary', { p_episode_id: episodeId });
+    if (error) return { data: null, error: error.message };
+    const raw = (data ?? {}) as { sum?: unknown; count?: unknown };
+    const summary: RatingSummary = { sum: Number(raw.sum) || 0, count: Number(raw.count) || 0 };
+    await writeJson(keySummary(uid, episodeId), summary);
+    return { data: summary, error: '' };
   } catch (e) {
     return { data: null, error: String(e) };
   }

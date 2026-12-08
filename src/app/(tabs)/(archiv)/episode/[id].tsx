@@ -16,6 +16,7 @@ import {
   fetchEpisodes,
   fetchMyRating,
   fetchOthers,
+  fetchRatingSummary,
   flushOutbox,
   getCurrentUserId,
   isNetworkError,
@@ -25,7 +26,9 @@ import {
   readEpisodesCache,
   readMyRatings,
   readOthers,
+  readRatingSummary,
   subscribeOffline,
+  type RatingSummary,
   type Row,
 } from '@/lib/offline';
 import { supabase } from '@/lib/supabase';
@@ -275,6 +278,7 @@ export default function EpisodeDetail() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [userId, setUserId] = useState('');
   const [others, setOthers] = useState<OtherRating[]>([]);
+  const [ratingSummary, setRatingSummary] = useState<RatingSummary | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [newComment, setNewComment] = useState('');
   const [loading, setLoading] = useState(true);
@@ -344,17 +348,19 @@ export default function EpisodeDetail() {
       setUserId(uid);
 
       // 1) Sofort aus dem Zwischenspeicher anzeigen.
-      const [cachedEpisodes, cachedRatings, cachedOthers, cachedComments, pend] = await Promise.all([
+      const [cachedEpisodes, cachedRatings, cachedOthers, cachedComments, cachedSummary, pend] = await Promise.all([
         readEpisodesCache(),
         readMyRatings(uid),
         readOthers(uid, id),
         readComments(uid, id),
+        readRatingSummary(uid, id),
         pendingEpisodeIds(uid),
       ]);
       if (!active) return;
       const haveEpisode = showEpisode(cachedEpisodes);
       applyMine(cachedRatings[id]);
       if (cachedOthers) setOthers(cachedOthers.map(mapOtherRating));
+      if (cachedSummary) setRatingSummary(cachedSummary);
       if (cachedComments) setComments(cachedComments.map(mapComment));
       setPendingHere(pend.has(id));
       if (haveEpisode) setLoading(false);
@@ -372,11 +378,15 @@ export default function EpisodeDetail() {
       if (!active) return;
       if (eps?.data) showEpisode(eps.data);
 
-      const [mine, theirs, cmts] = await Promise.all([
+      const [mine, theirs, cmts, summary] = await Promise.all([
         fetchMyRating(uid, id),
         fetchOthers(uid, id),
         fetchComments(uid, id),
+        fetchRatingSummary(uid, id),
       ]);
+      if (!active) return;
+      // Fehlt die Funktion auf dem Server noch, bleibt es beim Ersatz (Freunde) statt einer Fehlermeldung.
+      if (summary.data) setRatingSummary(summary.data);
       if (!active) return;
 
       const failure = [eps, mine, theirs, cmts].find((r) => r && r.error)?.error;
@@ -675,8 +685,14 @@ export default function EpisodeDetail() {
         ...(day > 0 ? [scores] : []),
       ])
     : overall(scores);
-  const allOveralls = [myOverall, ...others.map((o) => overall(o.scores))].filter((v): v is number => v !== null);
-  const avgOverall = allOveralls.length > 0 ? allOveralls.reduce((t, v) => t + v, 0) / allOveralls.length : null;
+  // Ø alle Nutzer: Gesamtratings ALLER anderen Accounts (auch Nicht-Freunde) vom Server plus das eigene (live).
+  // Solange es dafür noch keine Zahl gibt (z. B. erster Aufruf ohne Internet), ersatzweise die Bewertungen der Freunde.
+  const otherSummary = ratingSummary ?? {
+    sum: others.map((o) => overall(o.scores)).reduce<number>((t, v) => t + (v ?? 0), 0),
+    count: others.filter((o) => overall(o.scores) !== null).length,
+  };
+  const ratingCount = otherSummary.count + (myOverall !== null ? 1 : 0);
+  const avgOverall = ratingCount > 0 ? (otherSummary.sum + (myOverall ?? 0)) / ratingCount : null;
   const metaLine = [author, year ? String(year) : ''].filter(Boolean).join(' · ');
 
   if (loading) {
@@ -717,8 +733,8 @@ export default function EpisodeDetail() {
         <View style={styles.ratingBox}>
           <Text style={styles.ratingLabel}>Ø alle Nutzer</Text>
           <Text style={styles.ratingValue}>{formatRating(avgOverall)}</Text>
-          {allOveralls.length > 0 ? (
-            <Text style={styles.ratingCount}>{allOveralls.length === 1 ? '1 Bewertung' : `${allOveralls.length} Bewertungen`}</Text>
+          {ratingCount > 0 ? (
+            <Text style={styles.ratingCount}>{ratingCount === 1 ? '1 Bewertung' : `${ratingCount} Bewertungen`}</Text>
           ) : null}
         </View>
       </View>
