@@ -22,6 +22,6 @@ export function HourglassBadge({ size = 36 }: { size?: number }) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  wrap: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   badge: { backgroundColor: 'rgba(0, 0, 0, 0.6)', alignItems: 'center', justifyContent: 'center' },
 });

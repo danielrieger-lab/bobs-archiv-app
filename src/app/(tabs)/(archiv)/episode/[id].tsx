@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Text, TextInput } from '@/components/Themed';
 import { colors, FLOATING_BAR_CLEARANCE } from '@/lib/theme';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { RatingStars, IconToggle } from '@/components/RatingIcons';
 import { CharacterInput, DropdownScrollView, type CharacterOption } from '@/components/CharacterInput';
 import { ADVENT_DAYS, aggregateAdvent, byDay, meanOverall, rowScores, type DayRow } from '@/lib/advent';
 import { coverUrl } from '@/lib/covers';
@@ -130,7 +131,6 @@ type OtherRating = {
   lastHeard: string;
   ratedOn: string;
   ratedTime: string;
-  notes: Record<string, string>;
 };
 
 type Comment = {
@@ -185,7 +185,6 @@ function mapOtherRating(r: Row): OtherRating {
     lastHeard: (r.last_heard_on as string) ?? '',
     ratedOn: (r.rated_on as string) ?? '',
     ratedTime: r.rated_time ? shortTime(r.rated_time as string) : '',
-    notes: notesFrom(r.notes),
   };
 }
 
@@ -311,10 +310,10 @@ export default function EpisodeDetail() {
   }, []);
 
   const reloadComments = useCallback(async () => {
-    if (!id) return;
-    const res = await fetchComments(id);
+    if (!id || !userId) return;
+    const res = await fetchComments(userId, id);
     if (res.data) setComments(res.data.map(mapComment));
-  }, [id]);
+  }, [id, userId]);
 
   useEffect(() => {
     if (!id) return;
@@ -349,7 +348,7 @@ export default function EpisodeDetail() {
         readEpisodesCache(),
         readMyRatings(uid),
         readOthers(uid, id),
-        readComments(id),
+        readComments(uid, id),
         pendingEpisodeIds(uid),
       ]);
       if (!active) return;
@@ -376,7 +375,7 @@ export default function EpisodeDetail() {
       const [mine, theirs, cmts] = await Promise.all([
         fetchMyRating(uid, id),
         fetchOthers(uid, id),
-        fetchComments(id),
+        fetchComments(uid, id),
       ]);
       if (!active) return;
 
@@ -815,17 +814,7 @@ export default function EpisodeDetail() {
       {SCORES.map(({ key, label, noteKey }) => (
         <View key={key} style={styles.scoreBlock}>
           <Text style={styles.label}>{label}</Text>
-          <View style={styles.scoreRow}>
-            {[0, 1, 2, 3, 4, 5].map((n) => (
-              <Pressable
-                key={n}
-                style={[styles.dot, scores[key] === n && styles.dotActive]}
-                onPress={() => setScores((s) => ({ ...s, [key]: n }))}
-              >
-                <Text style={[styles.dotText, scores[key] === n && styles.dotTextActive]}>{n}</Text>
-              </Pressable>
-            ))}
-          </View>
+          <RatingStars category={key} value={scores[key]} label={label} onChange={(next) => setScores((s) => ({ ...s, [key]: next }))} />
           <TextInput
             style={[styles.input, styles.noteInput]}
             value={notes[noteKey] ?? ''}
@@ -850,15 +839,8 @@ export default function EpisodeDetail() {
         multiline
       />
 
-      <View style={styles.switchRow}>
-        <Text style={styles.label}>Bobcast gehört</Text>
-        <Switch value={bobcast} onValueChange={setBobcast} trackColor={{ false: colors.border, true: colors.accent }} />
-      </View>
-
-      <View style={styles.switchRow}>
-        <Text style={styles.label}>Klassiker</Text>
-        <Switch value={isClassic} onValueChange={setIsClassic} trackColor={{ false: colors.border, true: colors.accent }} />
-      </View>
+      <IconToggle kind="bobcast" value={bobcast} onChange={setBobcast} label="Bobcast gehört" />
+      <IconToggle kind="classic" value={isClassic} onChange={setIsClassic} label="Klassiker" />
 
       <Pressable style={styles.button} onPress={isAdvent ? saveAdvent : save} disabled={saving}>
         {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Speichern</Text>}
@@ -883,9 +865,9 @@ export default function EpisodeDetail() {
       ) : null}
       {section === 1 ? (
         <>
-      <Text style={styles.section}>Bewertungen der anderen</Text>
+      <Text style={styles.section}>Bewertungen deiner Freunde</Text>
       {others.length === 0 ? (
-        <Text style={styles.muted}>Noch niemand sonst hat diese Folge bewertet.</Text>
+        <Text style={styles.muted}>Noch keiner deiner Freunde hat diese Folge bewertet. Freunde fügst du auf der Seite „Social“ hinzu.</Text>
       ) : (
         others.map((o) => (
           <View key={o.userId} style={styles.card}>
@@ -902,12 +884,6 @@ export default function EpisodeDetail() {
                 </View>
               ))}
             </View>
-            {SCORES.filter(({ noteKey }) => o.notes[noteKey]).map(({ key, label, noteKey }) => (
-              <Text key={`note-${key}`} style={styles.cardLine}>
-                <Text style={styles.noteLabel}>{label}: </Text>
-                {o.notes[noteKey]}
-              </Text>
-            ))}
             {o.favorite ? <Text style={styles.cardLine}>Lieblingscharakter: {o.favorite}</Text> : null}
             {o.mostHated ? <Text style={styles.cardLine}>Meistgehasster Charakter: {o.mostHated}</Text> : null}
             {o.playCount > 0 || o.firstHeard || o.lastHeard || o.bobcast ? (
@@ -1037,7 +1013,6 @@ const styles = StyleSheet.create({
   dotTextActive: { color: '#fff', fontWeight: '700' },
   input: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: 10, padding: 10, fontSize: 16 },
   noteInput: { minHeight: 44, fontSize: 15, textAlignVertical: 'top' },
-  noteLabel: { color: colors.accentText, fontWeight: '700' },
   switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 },
   button: { backgroundColor: colors.accent, borderRadius: 10, padding: 14, alignItems: 'center', marginTop: 12 },
   buttonText: { color: '#fff', fontSize: 16, fontWeight: '600' },

@@ -21,12 +21,10 @@ const KEY_UID = 'cache:uid';
 const KEY_EPISODES = 'cache:episodes';
 const keyRatings = (uid: string) => `cache:ratings:${uid}`;
 const keyOthers = (uid: string, episodeId: string) => `cache:others:${uid}:${episodeId}`;
-const keyComments = (episodeId: string) => `cache:comments:${episodeId}`;
+const keyComments = (uid: string, episodeId: string) => `cache:comments:${uid}:${episodeId}`;
 const keyOutbox = (uid: string) => `outbox:${uid}`;
 
 export const EPISODE_COLUMNS = 'id,type,title,release_year,cover_path,cast_list,duration_ms,author';
-export const OTHER_RATING_COLUMNS =
-  'user_id, atmosphere, story, character_dynamics, replay_value, nostalgia, scariness, favorite_character, most_hated_character, description, is_classic, heard_in_bobcast, play_count, first_heard_on, last_heard_on, rated_on, rated_time, notes, profiles(display_name)';
 const COMMENT_COLUMNS = 'id, user_id, body, created_at, profiles(display_name)';
 
 // ---------------------------------------------------------------------------
@@ -201,7 +199,10 @@ export async function fetchMyRating(
 }
 
 // ---------------------------------------------------------------------------
-// Bewertungen der anderen und Kommentare (nur lesen)
+// Bewertungen der Freunde und Kommentare (nur lesen)
+//  - Bewertungen anderer gibt es nur von Freunden und ohne die Notizen zu den Kategorien
+//    (Datenbankfunktion friend_ratings, siehe supabase/migrations).
+//  - Kommentare sieht jeder von jedem.
 // ---------------------------------------------------------------------------
 export function readOthers(uid: string, episodeId: string): Promise<Row[] | null> {
   return readJson<Row[]>(keyOthers(uid, episodeId));
@@ -209,11 +210,7 @@ export function readOthers(uid: string, episodeId: string): Promise<Row[] | null
 
 export async function fetchOthers(uid: string, episodeId: string): Promise<{ data: Row[] | null; error: string }> {
   try {
-    const { data, error } = await supabase
-      .from('ratings')
-      .select(OTHER_RATING_COLUMNS)
-      .eq('episode_id', episodeId)
-      .neq('user_id', uid);
+    const { data, error } = await supabase.rpc('friend_ratings', { p_episode_id: episodeId });
     if (error) return { data: null, error: error.message };
     await writeJson(keyOthers(uid, episodeId), data);
     return { data: (data ?? []) as Row[], error: '' };
@@ -222,11 +219,11 @@ export async function fetchOthers(uid: string, episodeId: string): Promise<{ dat
   }
 }
 
-export function readComments(episodeId: string): Promise<Row[] | null> {
-  return readJson<Row[]>(keyComments(episodeId));
+export function readComments(uid: string, episodeId: string): Promise<Row[] | null> {
+  return readJson<Row[]>(keyComments(uid, episodeId));
 }
 
-export async function fetchComments(episodeId: string): Promise<{ data: Row[] | null; error: string }> {
+export async function fetchComments(uid: string, episodeId: string): Promise<{ data: Row[] | null; error: string }> {
   try {
     const { data, error } = await supabase
       .from('comments')
@@ -234,7 +231,7 @@ export async function fetchComments(episodeId: string): Promise<{ data: Row[] | 
       .eq('episode_id', episodeId)
       .order('created_at', { ascending: true });
     if (error) return { data: null, error: error.message };
-    await writeJson(keyComments(episodeId), data);
+    await writeJson(keyComments(uid, episodeId), data);
     return { data: (data ?? []) as Row[], error: '' };
   } catch (e) {
     return { data: null, error: String(e) };

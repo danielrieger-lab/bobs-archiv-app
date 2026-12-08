@@ -11,7 +11,7 @@ import {
 import { Keyboard, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewProps, type ViewStyle } from 'react-native';
 import { Text, TextInput } from '@/components/Themed';
 import { colors, FLOATING_BAR_CLEARANCE } from '@/lib/theme';
-import type { TextInput as RNTextInput } from 'react-native';
+import type { TextInputInstance, ViewInstance } from 'react-native';
 
 export type CharacterOption = { name: string; speaker: string };
 
@@ -44,7 +44,7 @@ const BOTTOM_MARGIN = 24;
 // schieben, und Tipps auf die Einträge kommen zuverlässig an (auch außerhalb des Feldes).
 // ---------------------------------------------------------------------------
 export function DropdownScrollView({ children, onScrollBeginDrag, ...rest }: ScrollViewProps) {
-  const hostRef = useRef<View>(null);
+  const hostRef = useRef<ViewInstance>(null);
   const requestRef = useRef<MenuRequest | null>(null);
   const [request, setRequestState] = useState<MenuRequest | null>(null);
   const [frame, setFrame] = useState({ x: 0, y: 0, height: 0 });
@@ -166,11 +166,13 @@ type Props = {
 export function CharacterInput({ value, onChangeText, options, placeholder }: Props) {
   const host = useContext(HostContext);
   const id = useId();
-  const wrapperRef = useRef<View>(null);
-  const inputRef = useRef<RNTextInput>(null);
+  const wrapperRef = useRef<ViewInstance>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onChangeRef = useRef(onChangeText);
-  onChangeRef.current = onChangeText;
+  useEffect(() => {
+    onChangeRef.current = onChangeText;
+  }, [onChangeText]);
 
   const [open, setOpen] = useState(false);
   const [browse, setBrowse] = useState(false);

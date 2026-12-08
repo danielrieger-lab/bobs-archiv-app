@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
@@ -7,6 +7,7 @@ import { HourglassBadge } from '@/components/HourglassBadge';
 import { MultiSelectDropdown } from '@/components/MultiSelectDropdown';
 import { Text, TextInput } from '@/components/Themed';
 import { coverUrl } from '@/lib/covers';
+import { charactersInCast, MIT_CHARACTERS } from '@/lib/characters';
 import { fetchTags, matchesTags, optionsFrom, readTagsCache, toggleValue, type TagMap } from '@/lib/episodeTags';
 import {
   anyFilterActive,
@@ -33,7 +34,7 @@ import {
 } from '@/lib/offline';
 import { colors, FLOATING_BAR_CLEARANCE } from '@/lib/theme';
 
-type Episode = { id: string; type: string; title: string; release_year: number | null; cover_path: string | null };
+type Episode = { id: string; type: string; title: string; release_year: number | null; cover_path: string | null; cast_list?: unknown };
 
 // Farben des Startreiters (nach dem Entwurf): dunkles Marineblau, Reiter in Weiß, Rot und Blau.
 const PAGE_BG = '#051D30';
@@ -80,7 +81,7 @@ export default function EpisodeList() {
   const [tab, setTab] = useState(0); // 0 = ???, 1 = ??? Kids, 2 = Specials
   const [pageWidth, setPageWidth] = useState(0);
   const [pageHeight, setPageHeight] = useState(0);
-  const pagerRef = useRef<ScrollView>(null);
+  const pagerRef = useRef<ScrollViewInstance>(null);
 
   const size = Math.floor((pageWidth - PADDING * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
 
@@ -181,7 +182,17 @@ export default function EpisodeList() {
   );
 
   const vibeOptions = useMemo(() => optionsFrom(tags, 'vibes'), [tags]);
-  const mitOptions = useMemo(() => optionsFrom(tags, 'characters'), [tags]);
+  // "mit": feste, alphabetisch sortierte Liste; die Zuordnung kommt aus der Sprecherliste der Folge (plus Handpflege).
+  const mitOptions = MIT_CHARACTERS;
+  const charactersByEpisode = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const e of episodes) {
+      const found = new Set(charactersInCast(e.cast_list));
+      for (const c of tags[e.id]?.characters ?? []) if (MIT_CHARACTERS.includes(c)) found.add(c);
+      if (found.size > 0) map[e.id] = [...found];
+    }
+    return map;
+  }, [episodes, tags]);
 
   const retry = () => {
     setLoading(true);
@@ -195,10 +206,10 @@ export default function EpisodeList() {
     const cutoff = recentCutoff();
     return episodes.filter((e) => {
       if (q && !(e.title.toLowerCase().includes(q) || e.id.toLowerCase() === q)) return false;
-      if (!matchesTags(tags[e.id], vibes, mit)) return false;
+      if (!matchesTags({ vibes: tags[e.id]?.vibes ?? [], characters: charactersByEpisode[e.id] ?? [] }, vibes, mit)) return false;
       return matchesFilters(ratings[e.id], filters, cutoff);
     });
-  }, [episodes, query, ratings, filters, tags, vibes, mit]);
+  }, [episodes, query, ratings, filters, tags, charactersByEpisode, vibes, mit]);
 
   // Aktenreiter: "???" = Originalserie (reguläre Folgennummer), "??? Kids" = Die drei ??? Kids,
   // "Specials" = alles andere (Specials inkl. Adventskalender, Kurzgeschichten, DiE DR3i).
@@ -223,7 +234,10 @@ export default function EpisodeList() {
     if (!searching || pageWidth <= 0) return;
     if (tabs[tab].items.length > 0) return;
     const target = tabs.findIndex((t) => t.items.length > 0);
-    if (target >= 0) goToTab(target);
+    if (target < 0) return;
+    // Im nächsten Frame wechseln statt direkt im Effect: vermeidet einen zweiten Render-Durchlauf in derselben Runde.
+    const frame = requestAnimationFrame(() => goToTab(target));
+    return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searching, query, originals.length, kids.length, specials.length, pageWidth, vibes, mit, filters]);
 
@@ -339,7 +353,7 @@ export default function EpisodeList() {
             selected={mit}
             onToggle={(v) => setMit((cur) => toggleValue(cur, v))}
             onClear={() => setMit([])}
-            emptyText="Noch keine Charaktere hinterlegt."
+            emptyText="Keine Charaktere verfügbar."
           />
         </View>
         {filtersActive ? (
@@ -421,7 +435,7 @@ export default function EpisodeList() {
                   initialNumToRender={24}
                   maxToRenderPerBatch={24}
                   windowSize={9}
-                  ListEmptyComponent={!loading && !error ? <Text style={styles.empty}>Keine Treffer.</Text> : null}
+                  ListEmptyComponent={!loading && !error ? <Text style={styles.empty}>Keine Treffer.</Text> : undefined}
                   renderItem={renderCover}
                 />
               </View>

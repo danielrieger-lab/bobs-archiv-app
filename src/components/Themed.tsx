@@ -2,6 +2,7 @@ import { forwardRef } from 'react';
 import {
   Text as RNText,
   TextInput as RNTextInput,
+  type TextInputInstance,
   type TextInputProps,
   type TextProps,
 } from 'react-native';
@@ -13,7 +14,7 @@ export function Text({ style, ...rest }: TextProps) {
   return <RNText style={[{ color: colors.text }, style]} {...rest} />;
 }
 
-export const TextInput = forwardRef<RNTextInput, TextInputProps>(function TextInput({ style, ...rest }, ref) {
+export const TextInput = forwardRef<TextInputInstance, TextInputProps>(function TextInput({ style, ...rest }, ref) {
   return (
     <RNTextInput
       ref={ref}

@@ -53,7 +53,7 @@ export function DonutChart({
 }
 
 const styles = StyleSheet.create({
-  center: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   value: { fontSize: 26, fontWeight: '800', color: colors.text },
   label: { fontSize: 12, color: colors.muted },
 });

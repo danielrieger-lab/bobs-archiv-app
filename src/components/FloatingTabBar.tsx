@@ -3,7 +3,7 @@ import { AccessibilityInfo, Pressable, StyleSheet, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import type { BottomTabBarProps } from 'expo-router/js-tabs';
 
 // Schwebende Navigationsleiste im Apple-Glasdesign ("Liquid Glass", ab iOS 26).
 // Auf älteren iOS-Versionen oder ohne verfügbares Liquid Glass: Milchglas-Unschärfe. Bei der Bedienungshilfe
@@ -58,7 +58,7 @@ function Surface({ mode, children }: { mode: 'glass' | 'blur' | 'solid'; childre
   return <View style={[styles.bar, styles.fallbackBar, styles.solidBar]}>{children}</View>;
 }
 
-export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
+export function FloatingTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const reduceTransparency = useReduceTransparency();
   const bottom = Math.max(insets.bottom - 8, 12);
@@ -73,13 +73,12 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
             const focused = state.index === index;
             const color = focused ? '#ffffff' : 'rgba(255, 255, 255, 0.72)';
 
-            // Je Tab die eigene Navigation nutzen (steht in jeder Version zur Verfügung); "navigation" der Leiste nur als Ersatz.
-            const nav = descriptors[route.key]?.navigation ?? navigation;
+            // Wie die Standard-Leiste von expo-router: Ereignis senden, dann (falls nicht verhindert) zum Tab wechseln.
             const onPress = () => {
-              const event = nav?.emit?.({ type: 'tabPress', target: route.key, canPreventDefault: true });
-              if (!focused && !event?.defaultPrevented) nav?.navigate?.(route.name, route.params);
+              const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+              if (!focused && !event.defaultPrevented) navigateToTab(route.key);
             };
-            const onLongPress = () => nav?.emit?.({ type: 'tabLongPress', target: route.key });
+            const onLongPress = () => emitter.emit({ type: 'tabLongPress', target: route.key });
 
             return (
               <Fragment key={route.key}>
