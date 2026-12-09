@@ -24,11 +24,14 @@ export const colors = {
   infoText: '#7dd3fc',
 } as const;
 
+// Schrift der ganzen App: Helvetica Neue ist auf jedem iPhone vorinstalliert (Fett/Kursiv wählt iOS selbst passend).
+export const FONT_FAMILY = 'Helvetica Neue';
+
 // Kopfleisten der Navigatoren
 export const headerOptions = {
   headerStyle: { backgroundColor: colors.background },
   headerTintColor: colors.text,
-  headerTitleStyle: { color: colors.text },
+  headerTitleStyle: { color: colors.text, fontFamily: FONT_FAMILY },
   headerShadowVisible: false,
 } as const;
 

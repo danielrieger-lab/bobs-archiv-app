@@ -499,6 +499,10 @@ export default function EpisodeList() {
               accessibilityLabel={`${t.label === '???' ? 'Die drei Fragezeichen' : t.label}, ${t.items.length} Folgen`}
             >
               <Text style={[styles.fileTabText, active && styles.fileTabTextActive]}>{t.label}</Text>
+              {/* Anzahl der Folgen in diesem Reiter (bei Suche/Filter: Anzahl der Treffer) */}
+              <View style={[styles.countBadge, active && styles.countBadgeActive]}>
+                <Text style={styles.countText}>{t.items.length}</Text>
+              </View>
             </Pressable>
           );
         })}
@@ -551,13 +555,15 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 34,
     borderTopRightRadius: 34,
     paddingHorizontal: 10,
+    flexDirection: 'row',
+    gap: 6,
   },
   fileTabText: { fontSize: 17, fontWeight: '600', color: '#000000' },
   fileTabTextActive: { fontWeight: '800' },
-  countBadge: { minWidth: 24, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 10, backgroundColor: colors.surface, alignItems: 'center' },
-  countBadgeActive: { backgroundColor: colors.accent },
-  countText: { fontSize: 12, fontWeight: '700', color: colors.muted },
-  countTextActive: { color: '#fff' },
+  // Kleine Zahl auf dem Reiter: dunkel durchscheinend, damit sie auf Weiß, Rot und Blau gleich gut lesbar ist.
+  countBadge: { minWidth: 22, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 9, backgroundColor: 'rgba(0, 0, 0, 0.14)', alignItems: 'center' },
+  countBadgeActive: { backgroundColor: 'rgba(0, 0, 0, 0.22)' },
+  countText: { fontSize: 11, fontWeight: '700', color: '#000000' },
   folder: { flex: 1, overflow: 'hidden' },
   cover: { flex: 1, borderRadius: 8, backgroundColor: colors.surfaceAlt },
   headerButtons: { flexDirection: 'row', gap: 18 },

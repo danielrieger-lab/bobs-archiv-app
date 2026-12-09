@@ -1,11 +1,11 @@
 import { Tabs } from 'expo-router';
 import { FloatingTabBar } from '@/components/FloatingTabBar';
-import { ArchiveIcon, SocialIcon, TrophyIcon } from '@/components/TabIcons';
+import { ArchiveIcon, ProfileIcon, SocialIcon } from '@/components/TabIcons';
 import { colors, headerOptions } from '@/lib/theme';
 
 const ACCENT = '#00ADEC'; // Farbe der Navigationsleiste in der PWA
 
-// Untere Navigationsleiste wie in der PWA: Archiv, Social, Statistik.
+// Untere Navigationsleiste: Archiv, Social, Profil (mit Visitenkarte und Statistik).
 export default function TabsLayout() {
   return (
     <Tabs
@@ -39,11 +39,11 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="statistik"
+        name="profil"
         options={{
-          title: 'Statistik',
-          tabBarAccessibilityLabel: 'Statistik öffnen',
-          tabBarIcon: ({ color }) => <TrophyIcon color={color} />,
+          title: 'Profil',
+          tabBarAccessibilityLabel: 'Profil öffnen',
+          tabBarIcon: ({ color }) => <ProfileIcon color={color} />,
         }}
       />
     </Tabs>

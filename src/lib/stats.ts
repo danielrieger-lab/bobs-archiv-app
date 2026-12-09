@@ -158,11 +158,11 @@ export function computeStats(plays: Play[]): Stats {
     if (p.hated) counts[p.hated] = (counts[p.hated] || 0) - 1;
   }
   const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-  const topCharacters = entries.filter(([, s]) => s > 0).slice(0, 5);
+  const topCharacters = entries.filter(([, s]) => s > 0).slice(0, 10);
   const hatedCharacters = entries
     .filter(([, s]) => s < 0)
-    .slice(0, 5)
-    .sort((a, b) => a[1] - b[1]);
+    .sort((a, b) => a[1] - b[1])
+    .slice(0, 10);
 
   // Autoren-Rating: Mittelwert des Autoren-Ratings je Autor (nur Folgen mit Wert > 0).
   const byAuthor = new Map<string, { sum: number; count: number }>();

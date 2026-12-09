@@ -51,3 +51,12 @@ export function TrophyIcon({ color, size = 26 }: IconProps) {
     </Svg>
   );
 }
+
+export function ProfileIcon({ color, size = 26 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" stroke={color} {...common} />
+      <Path d="M5 20a7 7 0 0 1 14 0" stroke={color} strokeLinecap="round" {...common} />
+    </Svg>
+  );
+}

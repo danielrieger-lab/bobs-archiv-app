@@ -6,12 +6,12 @@ import {
   type TextInputProps,
   type TextProps,
 } from 'react-native';
-import { colors } from '@/lib/theme';
+import { colors, FONT_FAMILY } from '@/lib/theme';
 
-// Text und Eingabefeld mit hellem Standard-Textton. Ohne das wäre Text auf dem dunklen Hintergrund schwarz.
+// Text und Eingabefeld mit hellem Standard-Textton und der App-Schrift (Helvetica Neue). Ohne das wäre Text auf dem dunklen Hintergrund schwarz.
 // Eigene Farben im style-Prop überschreiben den Standard.
 export function Text({ style, ...rest }: TextProps) {
-  return <RNText style={[{ color: colors.text }, style]} {...rest} />;
+  return <RNText style={[{ color: colors.text, fontFamily: FONT_FAMILY }, style]} {...rest} />;
 }
 
 export const TextInput = forwardRef<TextInputInstance, TextInputProps>(function TextInput({ style, ...rest }, ref) {
@@ -21,7 +21,7 @@ export const TextInput = forwardRef<TextInputInstance, TextInputProps>(function 
       placeholderTextColor={colors.placeholder}
       keyboardAppearance="dark"
       selectionColor={colors.accent}
-      style={[{ color: colors.text }, style]}
+      style={[{ color: colors.text, fontFamily: FONT_FAMILY }, style]}
       {...rest}
     />
   );

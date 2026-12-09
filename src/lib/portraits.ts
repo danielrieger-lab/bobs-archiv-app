@@ -4,19 +4,21 @@
 
 export type Gender = 'female' | 'male' | 'unknown';
 
-type Portrait = { source: number; gender: Gender };
+// tint: dunkler Hintergrund im Farbton der Figur. Er ersetzt das Schwarz der Zeichnung, damit sich die Linien
+// abheben und jede Figur schon an der Farbe erkennbar ist.
+type Portrait = { source: number; gender: Gender; tint: string };
 
-const bob = { source: require('../../assets/images/portraits/bob-andrews.jpg'), gender: 'male' } as const;
-const clarissa = { source: require('../../assets/images/portraits/clarissa-franklin.jpg'), gender: 'female' } as const;
-const elizabeth = { source: require('../../assets/images/portraits/elizabeth.jpg'), gender: 'female' } as const;
-const justus = { source: require('../../assets/images/portraits/justus-jonas.jpg'), gender: 'male' } as const;
-const kelly = { source: require('../../assets/images/portraits/kelly-madigan.jpg'), gender: 'female' } as const;
-const lys = { source: require('../../assets/images/portraits/lys-de-kerk.jpg'), gender: 'female' } as const;
-const morton = { source: require('../../assets/images/portraits/morton.jpg'), gender: 'male' } as const;
-const titus = { source: require('../../assets/images/portraits/onkel-titus.jpg'), gender: 'male' } as const;
-const peter = { source: require('../../assets/images/portraits/peter-shaw.jpg'), gender: 'male' } as const;
-const mathilda = { source: require('../../assets/images/portraits/tante-mathilda.jpg'), gender: 'female' } as const;
-const hugenay = { source: require('../../assets/images/portraits/victor-hugenay.jpg'), gender: 'male' } as const;
+const bob = { source: require('../../assets/images/portraits/bob-andrews.jpg'), gender: 'male', tint: '#4A0C12' } as const;
+const clarissa = { source: require('../../assets/images/portraits/clarissa-franklin.jpg'), gender: 'female', tint: '#4A2408' } as const;
+const elizabeth = { source: require('../../assets/images/portraits/elizabeth.jpg'), gender: 'female', tint: '#3F3306' } as const;
+const justus = { source: require('../../assets/images/portraits/justus-jonas.jpg'), gender: 'male', tint: '#2B3139' } as const;
+const kelly = { source: require('../../assets/images/portraits/kelly-madigan.jpg'), gender: 'female', tint: '#1E3317' } as const;
+const lys = { source: require('../../assets/images/portraits/lys-de-kerk.jpg'), gender: 'female', tint: '#2A1545' } as const;
+const morton = { source: require('../../assets/images/portraits/morton.jpg'), gender: 'male', tint: '#2A2D33' } as const;
+const titus = { source: require('../../assets/images/portraits/onkel-titus.jpg'), gender: 'male', tint: '#35261A' } as const;
+const peter = { source: require('../../assets/images/portraits/peter-shaw.jpg'), gender: 'male', tint: '#06324A' } as const;
+const mathilda = { source: require('../../assets/images/portraits/tante-mathilda.jpg'), gender: 'female', tint: '#45202F' } as const;
+const hugenay = { source: require('../../assets/images/portraits/victor-hugenay.jpg'), gender: 'male', tint: '#3A0F1E' } as const;
 
 // Rollenname (kleingeschrieben, Teil vor dem Komma) -> Porträt.
 const PORTRAITS: Record<string, Portrait> = {
@@ -99,4 +101,30 @@ export function guessGender(role: string, speaker: string): Gender {
   if (FEMALE_NAMES.has(first)) return 'female';
   if (MALE_NAMES.has(first)) return 'male';
   return 'unknown';
+}
+
+// Auswahl für das Profilbild auf der Visitenkarte: alle Porträts und drei graue Silhouetten.
+export type AvatarChoice = { key: string; label: string; source: number | null; gender: Gender; tint?: string };
+
+export const AVATARS: AvatarChoice[] = [
+  { key: 'silhouette-neutral', label: 'Silhouette', source: null, gender: 'unknown' },
+  { key: 'silhouette-female', label: 'Silhouette (weiblich)', source: null, gender: 'female' },
+  { key: 'silhouette-male', label: 'Silhouette (männlich)', source: null, gender: 'male' },
+  { key: 'justus-jonas', label: 'Justus Jonas', ...justus },
+  { key: 'peter-shaw', label: 'Peter Shaw', ...peter },
+  { key: 'bob-andrews', label: 'Bob Andrews', ...bob },
+  { key: 'tante-mathilda', label: 'Tante Mathilda', ...mathilda },
+  { key: 'onkel-titus', label: 'Onkel Titus', ...titus },
+  { key: 'morton', label: 'Morton', ...morton },
+  { key: 'kelly-madigan', label: 'Kelly Madigan', ...kelly },
+  { key: 'elizabeth', label: 'Elizabeth', ...elizabeth },
+  { key: 'lys-de-kerk', label: 'Lys de Kerk', ...lys },
+  { key: 'clarissa-franklin', label: 'Clarissa Franklin', ...clarissa },
+  { key: 'victor-hugenay', label: 'Victor Hugenay', ...hugenay },
+];
+
+export const DEFAULT_AVATAR = 'silhouette-neutral';
+
+export function avatarFor(key: string | null | undefined): AvatarChoice {
+  return AVATARS.find((a) => a.key === key) ?? AVATARS[0];
 }

@@ -122,12 +122,23 @@ export function CharacterCarousel({ value, onChange, options, accent }: Props) {
   );
 }
 
+// Porträt vergrößert und aufs Gesicht ausgerichtet. Mit der Mischung "screen" wird das Schwarz der Zeichnung
+// durch den Hintergrund (Farbton der Figur) ersetzt, die Linien werden dabei zusätzlich aufgehellt.
+export function TintedPortrait({ source, width, height }: { source: number; width: number; height: number }) {
+  return (
+    <View style={{ position: 'absolute', width: width * 1.5, height: height * 1.5, left: -width * 0.4, top: -height * 0.12, mixBlendMode: 'screen' }}>
+      <Image source={source} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+    </View>
+  );
+}
+
 // Bild einer Rolle im Seitenverhältnis der Porträts: Porträt vergrößert und aufs Gesicht ausgerichtet
 // (die Zeichnungen haben viel Rand), sonst eine graue Silhouette.
 export function CharacterPortrait({ name, speaker, width }: { name: string; speaker: string; width: number }) {
   const height = width / 0.695;
   const portrait = portraitFor(name);
   return (
+    // Hier ohne Tönung: Zeichnung auf ihrem schwarzen Grund (die Tönung gibt es nur auf der Visitenkarte).
     <View style={{ width, height, overflow: 'hidden', backgroundColor: '#000000' }}>
       {portrait ? (
         <Image
