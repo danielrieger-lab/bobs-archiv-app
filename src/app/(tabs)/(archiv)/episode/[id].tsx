@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Text, TextInput } from '@/components/Themed';
 import { colors, FLOATING_BAR_CLEARANCE } from '@/lib/theme';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
@@ -7,7 +7,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { RatingStars, IconToggle } from '@/components/RatingIcons';
-import { CharacterInput, DropdownScrollView, type CharacterOption } from '@/components/CharacterInput';
+import { CharacterCard } from '@/components/CharacterCarousel';
+import { DropdownScrollView, type CharacterOption } from '@/components/CharacterInput';
 import { ADVENT_DAYS, aggregateAdvent, byDay, meanOverall, rowScores, type DayRow } from '@/lib/advent';
 import { coverUrl } from '@/lib/covers';
 import {
@@ -78,6 +79,9 @@ function formatIsoDate(iso: string): string {
   return `${d}.${m}.${y}`;
 }
 // Die Datenbank liefert Zeiten als "14:05:00", angezeigt wird "14:05".
+// Abstand im Charakter-Raster (drei Spalten)
+const CAST_GAP = 12;
+
 const shortTime = (t: string) => t.slice(0, 5);
 
 // Aus der Sprecherliste der Folge (episodes.cast_list) die Charakternamen für die Vorschläge bilden.
@@ -99,7 +103,7 @@ function castOptions(raw: unknown): CharacterOption[] {
   return out;
 }
 
-// Komplette Sprecherliste (Rolle, Sprecher, ggf. Pseudonym) für den Reiter "Infos".
+// Komplette Sprecherliste (Rolle, Sprecher, ggf. Pseudonym) für den Reiter "Charaktere".
 function fullCast(raw: unknown): Array<{ role: string; speaker: string; pseudonym: string }> {
   if (!Array.isArray(raw)) return [];
   const out: Array<{ role: string; speaker: string; pseudonym: string }> = [];
@@ -261,7 +265,9 @@ export default function EpisodeDetail() {
   const [adventRows, setAdventRows] = useState<Record<number, DayRow>>({});
   const [day, setDay] = useState(0); // 0 = noch kein Tag gewählt
   const { width: screenWidth } = useWindowDimensions();
-  const [section, setSection] = useState(0); // 0 = Bewertung, 1 = Kommentare, 2 = Infos
+  const [section, setSection] = useState(0); // 0 = Bewertung, 1 = Kommentare, 2 = Charaktere
+  const [castGridWidth, setCastGridWidth] = useState(0);
+  const [markTarget, setMarkTarget] = useState<string | null>(null); // Rolle, für die das Popup offen ist
   const [characters, setCharacters] = useState<CharacterOption[]>([]);
   const [scores, setScores] = useState<Scores>(EMPTY_SCORES);
   const [favorite, setFavorite] = useState('');
@@ -625,6 +631,55 @@ export default function EpisodeDetail() {
     }
   };
 
+  // Rolle als Most loved / Most hated markieren oder die Markierung wieder entfernen (kind 'none'). Eine Rolle kann nicht beides sein.
+  // Gibt es schon eine Bewertung, wird nur diese Angabe sofort gespeichert (offline später übertragen).
+  // Sonst (und im Adventskalender) landet sie im Formular und wird mit "Speichern" übernommen.
+  const markCharacter = async (name: string, kind: 'loved' | 'hated' | 'none') => {
+    setMarkTarget(null);
+    const same = (a: string) => a.trim().toLowerCase() === name.toLowerCase();
+    let nextFavorite = favorite;
+    let nextHated = mostHated;
+    if (kind === 'none') {
+      if (same(favorite)) nextFavorite = '';
+      if (same(mostHated)) nextHated = '';
+    } else if (kind === 'loved') {
+      nextFavorite = name;
+      if (same(mostHated)) nextHated = '';
+    } else {
+      nextHated = name;
+      if (same(favorite)) nextFavorite = '';
+    }
+    setFavorite(nextFavorite);
+    setMostHated(nextHated);
+    if (!id || isAdvent || !hasRating) return;
+
+    const changes: Row = { favorite_character: nextFavorite, most_hated_character: nextHated };
+    try {
+      // Liegt schon eine nicht übertragene Änderung vor, wird diese ergänzt, damit nichts verloren geht.
+      if ((await pendingEpisodeIds(userId)).has(id)) {
+        await queueRating(userId, id, changes);
+        void flushOutbox(userId);
+        return;
+      }
+      const res = await supabase.from('ratings').update(changes).eq('user_id', userId).eq('episode_id', id);
+      if (!res.error) {
+        await cacheSavedRating(userId, id, changes);
+        return;
+      }
+      if (!isNetworkError(res.error.message)) throw new Error(res.error.message);
+      const saved = (await readMyRatings(userId))[id] ?? {};
+      await queueRating(userId, id, { ...saved, user_id: userId, episode_id: id, ...changes });
+    } catch (e) {
+      const message = String(e instanceof Error ? e.message : e);
+      if (isNetworkError(message)) {
+        const saved = (await readMyRatings(userId))[id] ?? {};
+        await queueRating(userId, id, { ...saved, user_id: userId, episode_id: id, ...changes }).catch(() => {});
+      } else {
+        Alert.alert('Speichern fehlgeschlagen', message);
+      }
+    }
+  };
+
   const postComment = async () => {
     const body = newComment.trim();
     if (!body) return;
@@ -694,6 +749,13 @@ export default function EpisodeDetail() {
   const ratingCount = otherSummary.count + (myOverall !== null ? 1 : 0);
   const avgOverall = ratingCount > 0 ? (otherSummary.sum + (myOverall ?? 0)) / ratingCount : null;
   const metaLine = [author, year ? String(year) : ''].filter(Boolean).join(' · ');
+  const markOf = (role: string): 'loved' | 'hated' | null => {
+    const name = role.split(',')[0].trim().toLowerCase();
+    if (name && favorite.trim().toLowerCase() === name) return 'loved';
+    if (name && mostHated.trim().toLowerCase() === name) return 'hated';
+    return null;
+  };
+  const targetMark = markTarget ? markOf(markTarget) : null;
 
   if (loading) {
     return (
@@ -717,7 +779,14 @@ export default function EpisodeDetail() {
   return (
     <View style={styles.screen}>
     <Stack.Screen options={{ title: 'Bewertung' }} />
-    {/* Fester Kopfbereich: bleibt beim Scrollen sichtbar */}
+    {/* Kopf (Cover, Ratings) scrollt mit nach oben weg, die Reiter bleiben oben stehen. */}
+    <DropdownScrollView
+      style={styles.scroll}
+      contentContainerStyle={styles.scrollContent}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+      stickyHeaderIndices={[1]}
+    >
     <View style={styles.header}>
       {metaLine ? <Text style={styles.metaLine}>{metaLine}</Text> : null}
       {cover ? (
@@ -739,25 +808,22 @@ export default function EpisodeDetail() {
         </View>
       </View>
     </View>
-    <View style={styles.tabBar}>
-      {(['Bewertung', comments.length > 0 ? `Kommentare (${comments.length})` : 'Kommentare', 'Infos'] as const).map((label, index) => (
-        <Pressable
-          key={index}
-          style={[styles.tabButton, section === index && styles.tabButtonActive]}
-          onPress={() => setSection(index)}
-          accessibilityRole="tab"
-          accessibilityState={{ selected: section === index }}
-        >
-          <Text style={[styles.tabText, section === index && styles.tabTextActive]}>{label}</Text>
-        </Pressable>
-      ))}
+    <View style={styles.tabBarWrap}>
+      <View style={styles.tabBar}>
+        {(['Bewertung', comments.length > 0 ? `Kommentare (${comments.length})` : 'Kommentare', 'Charaktere'] as const).map((label, index) => (
+          <Pressable
+            key={index}
+            style={[styles.tabButton, section === index && styles.tabButtonActive]}
+            onPress={() => setSection(index)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: section === index }}
+          >
+            <Text style={[styles.tabText, section === index && styles.tabTextActive]}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
     </View>
-    <DropdownScrollView
-      style={styles.scroll}
-      contentContainerStyle={styles.container}
-      keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets
-    >
+    <View style={styles.container}>
       <Text style={styles.title}>{title}</Text>
       {offlineNote ? (
         <Text style={styles.banner}>Offline – es wird der zuletzt gespeicherte Stand angezeigt.</Text>
@@ -841,12 +907,6 @@ export default function EpisodeDetail() {
         </View>
       ))}
 
-      <Text style={styles.label}>Lieblingscharakter</Text>
-      <CharacterInput value={favorite} onChangeText={setFavorite} options={characters} />
-
-      <Text style={styles.label}>Meistgehasster Charakter</Text>
-      <CharacterInput value={mostHated} onChangeText={setMostHated} options={characters} />
-
       <Text style={styles.label}>Beschreibung / Notizen</Text>
       <TextInput
         style={[styles.input, { minHeight: 100, textAlignVertical: 'top' }]}
@@ -865,6 +925,10 @@ export default function EpisodeDetail() {
         </>
       ) : null}
 
+        </>
+      ) : null}
+      {section === 1 ? (
+        <>
       <Text style={styles.section}>Kommentar schreiben</Text>
       <TextInput
         style={[styles.input, { minHeight: 70, textAlignVertical: 'top' }]}
@@ -877,10 +941,7 @@ export default function EpisodeDetail() {
       <Pressable style={styles.button} onPress={postComment} disabled={posting || !newComment.trim()}>
         {posting ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Senden</Text>}
       </Pressable>
-        </>
-      ) : null}
-      {section === 1 ? (
-        <>
+
       <Text style={styles.section}>Bewertungen deiner Freunde</Text>
       {others.length === 0 ? (
         <Text style={styles.muted}>Noch keiner deiner Freunde hat diese Folge bewertet. Freunde fügst du auf der Seite „Social“ hinzu.</Text>
@@ -946,6 +1007,28 @@ export default function EpisodeDetail() {
       ) : null}
       {section === 2 ? (
         <>
+          <Text style={styles.section}>Charaktere</Text>
+          <Text style={styles.muted}>Halte eine Rolle gedrückt, um sie als Most loved (grüner Rahmen) oder Most hated (roter Rahmen) zu markieren oder die Markierung zu entfernen.</Text>
+          {castList.length === 0 ? (
+            <Text style={styles.muted}>Für diese Folge ist noch keine Sprecherliste hinterlegt.</Text>
+          ) : (
+            <View style={styles.castGrid} onLayout={(e) => setCastGridWidth(Math.floor(e.nativeEvent.layout.width))}>
+              {castGridWidth > 0
+                ? castList.map((c, index) => (
+                    <CharacterCard
+                      key={`${c.role}-${c.speaker}-${index}`}
+                      role={c.role}
+                      name={c.role.split(',')[0].trim()}
+                      speaker={c.pseudonym ? `${c.speaker || '–'} (als ${c.pseudonym})` : c.speaker}
+                      width={Math.floor((castGridWidth - CAST_GAP * 2) / 3)}
+                      mark={markOf(c.role)}
+                      onLongPress={() => setMarkTarget(c.role.split(',')[0].trim())}
+                    />
+                  ))
+                : null}
+            </View>
+          )}
+
           <Text style={styles.section}>Informationen</Text>
           <View style={styles.infoCard}>
             <View style={styles.infoRow}>
@@ -965,33 +1048,58 @@ export default function EpisodeDetail() {
               </View>
             ) : null}
           </View>
-
-          <Text style={styles.section}>Sprecherliste</Text>
-          {castList.length === 0 ? (
-            <Text style={styles.muted}>Für diese Folge ist noch keine Sprecherliste hinterlegt.</Text>
-          ) : (
-            <View style={styles.infoCard}>
-              {castList.map((c, index) => (
-                <View key={`${c.role}-${c.speaker}-${index}`} style={styles.infoRow}>
-                  <Text style={styles.castRole}>{c.role || '–'}</Text>
-                  <Text style={styles.castSpeaker}>
-                    {c.speaker || '–'}
-                    {c.pseudonym ? ` (als ${c.pseudonym})` : ''}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          )}
         </>
       ) : null}
+    </View>
     </DropdownScrollView>
+    <Modal visible={markTarget !== null} transparent animationType="fade" onRequestClose={() => setMarkTarget(null)}>
+      <Pressable style={styles.modalBackdrop} onPress={() => setMarkTarget(null)}>
+        <Pressable style={styles.modalCard} onPress={() => {}}>
+          <Text style={styles.modalTitle}>{markTarget}</Text>
+          {targetMark !== 'loved' ? (
+            <Pressable style={[styles.modalButton, { borderColor: colors.success }]} onPress={() => markTarget && markCharacter(markTarget, 'loved')}>
+              <Text style={styles.modalButtonText}>Als Most loved markieren</Text>
+            </Pressable>
+          ) : null}
+          {targetMark !== 'hated' ? (
+            <Pressable style={[styles.modalButton, { borderColor: colors.danger }]} onPress={() => markTarget && markCharacter(markTarget, 'hated')}>
+              <Text style={styles.modalButtonText}>Als Most hated markieren</Text>
+            </Pressable>
+          ) : null}
+          {targetMark ? (
+            <Pressable style={[styles.modalButton, { borderColor: colors.borderStrong }]} onPress={() => markTarget && markCharacter(markTarget, 'none')}>
+              <Text style={styles.modalButtonText}>
+                {targetMark === 'loved' ? 'Most loved' : 'Most hated'} entfernen
+              </Text>
+            </Pressable>
+          ) : null}
+          {isAdvent || !hasRating ? (
+            <Text style={styles.modalNote}>
+              {isAdvent ? 'Gilt für den gewählten Tag. ' : ''}Wird mit deiner Bewertung gespeichert (Reiter „Bewertung“ → Speichern).
+            </Text>
+          ) : null}
+          <Pressable onPress={() => setMarkTarget(null)}>
+            <Text style={styles.modalCancel}>Abbrechen</Text>
+          </Pressable>
+        </Pressable>
+      </Pressable>
+    </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  container: { padding: 16, gap: 8, paddingBottom: FLOATING_BAR_CLEARANCE + 16 },
+  container: { padding: 16, gap: 8 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center', padding: 24 },
+  modalCard: { alignSelf: 'stretch', backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 18, gap: 10 },
+  modalTitle: { fontSize: 18, fontWeight: '700', textAlign: 'center', marginBottom: 4 },
+  modalButton: { borderWidth: 1.5, borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
+  modalButtonText: { fontSize: 16, fontWeight: '600' },
+  modalNote: { color: colors.muted, fontSize: 13, textAlign: 'center' },
+  modalCancel: { color: colors.accentText, fontSize: 15, fontWeight: '600', textAlign: 'center', paddingTop: 6 },
+  scrollContent: { paddingBottom: FLOATING_BAR_CLEARANCE + 16 },
+  tabBarWrap: { backgroundColor: colors.background, paddingBottom: 6 },
   scroll: { flex: 1, backgroundColor: colors.background },
   header: { alignItems: 'center', gap: 8, paddingTop: 8, paddingBottom: 10, paddingHorizontal: 16, backgroundColor: colors.background, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   metaLine: { color: colors.muted, fontSize: 14, textAlign: 'center' },
@@ -1006,11 +1114,10 @@ const styles = StyleSheet.create({
   tabText: { fontSize: 14, fontWeight: '600', color: colors.textSoft },
   tabTextActive: { color: '#fff', fontWeight: '800' },
   infoCard: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.surface, paddingHorizontal: 12 },
+  castGrid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: CAST_GAP, rowGap: 16 },
   infoRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   infoLabel: { color: colors.muted, fontSize: 15 },
   infoValue: { fontSize: 15, fontWeight: '600', flexShrink: 1, textAlign: 'right' },
-  castRole: { flex: 1, color: colors.accentText, fontSize: 15, fontWeight: '600' },
-  castSpeaker: { flex: 1, fontSize: 15, textAlign: 'right' },
   dayGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   dayCell: { borderRadius: 10, borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   dayCellRated: { backgroundColor: colors.accentSoft, borderColor: colors.accent },

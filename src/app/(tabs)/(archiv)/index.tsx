@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import {
+  ActivityIndicator,
+  Animated,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type FlatList,
+  type ScrollViewInstance,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
@@ -52,6 +62,7 @@ const CHIP_LABEL: Record<string, string> = {
   bobcast: 'Bobcast',
 };
 
+const TAB_HEIGHT = 44;
 const COLUMNS = 3;
 const GAP = 6;
 const PADDING = 6;
@@ -82,6 +93,30 @@ export default function EpisodeList() {
   const [pageWidth, setPageWidth] = useState(0);
   const [pageHeight, setPageHeight] = useState(0);
   const pagerRef = useRef<ScrollViewInstance>(null);
+  // Einklappbarer Kopf: Titel, Suche und Filter schieben sich beim Scrollen nach oben weg, die Reiter bleiben oben stehen.
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [scrollY] = useState(() => new Animated.Value(0));
+  // Listen und ihre Scrollpositionen (veränderliche Ablage, löst kein Neuzeichnen aus).
+  const [lists] = useState(() => ({ refs: [] as (FlatList<Episode> | null)[], offsets: [0, 0, 0] }));
+  const headerShift = scrollY.interpolate({
+    inputRange: [0, Math.max(headerHeight, 1)],
+    outputRange: [0, -Math.max(headerHeight, 1)],
+    extrapolate: 'clamp',
+  });
+  // Ein Scroll-Handler je Reiter: bewegt den Kopf (nativ) und merkt sich die Position der Liste.
+  const [scrollHandlers] = useState(() =>
+    [0, 1, 2].map((index) =>
+      Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
+        useNativeDriver: true,
+        listener: (e: { nativeEvent: { contentOffset: { y: number } } }) => {
+          lists.offsets[index] = e.nativeEvent.contentOffset.y;
+        },
+      }),
+    ),
+  );
+  const [setListRef] = useState(() => (index: number) => (list: FlatList<Episode> | null) => {
+    lists.refs[index] = list;
+  });
 
   const size = Math.floor((pageWidth - PADDING * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
 
@@ -222,7 +257,21 @@ export default function EpisodeList() {
     { key: 'special', label: 'Specials', items: specials },
   ];
 
+  // Vor einem Reiterwechsel die anderen Listen an den Kopf angleichen, damit er beim Wechsel nicht springt.
+  const syncLists = (from: number) => {
+    const shown = Math.min(Math.max(lists.offsets[from] ?? 0, 0), headerHeight);
+    lists.refs.forEach((list, i) => {
+      if (i === from || !list) return;
+      const own = lists.offsets[i] ?? 0;
+      const target = shown < headerHeight ? shown : Math.max(own, headerHeight);
+      if (target === own) return;
+      lists.offsets[i] = target;
+      list.scrollToOffset({ offset: target, animated: false });
+    });
+  };
+
   const goToTab = (index: number) => {
+    syncLists(tab);
     setTab(index);
     pagerRef.current?.scrollTo({ x: index * pageWidth, animated: true });
   };
@@ -266,8 +315,55 @@ export default function EpisodeList() {
   return (
     <View style={styles.container}>
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={{ paddingTop: insets.top }}>
-        <View style={[styles.topLinks, { top: insets.top + 4 }]}>
+      <View
+        style={[styles.folder, { marginTop: insets.top + TAB_HEIGHT, backgroundColor: TAB_COLORS[tab] ?? '#FFFFFF' }]}
+        onLayout={(e) => {
+          // Die Unterseiten brauchen eine feste Größe, damit die Listen darin scrollen und Zellen sich einteilen.
+          setPageWidth(Math.floor(e.nativeEvent.layout.width) - 1 * 2);
+          setPageHeight(Math.floor(e.nativeEvent.layout.height) - 1);
+        }}
+      >
+        {pageWidth > 0 && pageHeight > 0 ? (
+          <ScrollView
+            ref={pagerRef}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onScrollBeginDrag={() => syncLists(tab)}
+            onMomentumScrollEnd={(e) => setTab(Math.round(e.nativeEvent.contentOffset.x / pageWidth))}
+          >
+            {tabs.map((t, index) => (
+              <View key={t.key} style={{ width: pageWidth, height: pageHeight }}>
+                <Animated.FlatList
+                  ref={setListRef(index)}
+                  data={t.items}
+                  numColumns={COLUMNS}
+                  keyExtractor={(item: Episode) => item.id}
+                  keyboardShouldPersistTaps="handled"
+                  columnWrapperStyle={{ gap: GAP }}
+                  contentContainerStyle={{
+                    padding: PADDING,
+                    gap: GAP,
+                    paddingTop: PADDING + headerHeight,
+                    paddingBottom: PADDING + FLOATING_BAR_CLEARANCE,
+                  }}
+                  scrollIndicatorInsets={{ top: headerHeight }}
+                  scrollEventThrottle={16}
+                  onScroll={scrollHandlers[index]}
+                  initialNumToRender={24}
+                  maxToRenderPerBatch={24}
+                  windowSize={9}
+                  ListEmptyComponent={!loading && !error ? <Text style={styles.empty}>Keine Treffer.</Text> : undefined}
+                  renderItem={renderCover}
+                />
+              </View>
+            ))}
+          </ScrollView>
+        ) : null}
+      </View>
+      <Animated.View style={[styles.header, { paddingTop: insets.top, transform: [{ translateY: headerShift }] }]}>
+      <View style={styles.collapsible} onLayout={(e) => setHeaderHeight(Math.round(e.nativeEvent.layout.height))}>
+        <View style={[styles.topLinks, { top: 4 }]}>
           <Pressable onPress={() => router.push('/import')} hitSlop={8}>
             <Text style={styles.headerLink}>Import</Text>
           </Pressable>
@@ -296,7 +392,6 @@ export default function EpisodeList() {
             das ???-Fallometer
           </Text>
         </View>
-      </View>
       <TextInput
         style={styles.searchPill}
         placeholder="Suche"
@@ -386,6 +481,7 @@ export default function EpisodeList() {
           </Pressable>
         </View>
       ) : null}
+      </View>
       <View style={styles.tabRow}>
         {tabs.map((t, index) => {
           const active = tab === index;
@@ -407,42 +503,9 @@ export default function EpisodeList() {
           );
         })}
       </View>
-      <View
-        style={[styles.folder, { backgroundColor: TAB_COLORS[tab] ?? '#FFFFFF' }]}
-        onLayout={(e) => {
-          // Die Unterseiten brauchen eine feste Größe, damit die Listen darin scrollen und Zellen sich einteilen.
-          setPageWidth(Math.floor(e.nativeEvent.layout.width) - 1 * 2);
-          setPageHeight(Math.floor(e.nativeEvent.layout.height) - 1);
-        }}
-      >
-        {pageWidth > 0 && pageHeight > 0 ? (
-          <ScrollView
-            ref={pagerRef}
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            onMomentumScrollEnd={(e) => setTab(Math.round(e.nativeEvent.contentOffset.x / pageWidth))}
-          >
-            {tabs.map((t) => (
-              <View key={t.key} style={{ width: pageWidth, height: pageHeight }}>
-                <FlatList
-                  data={t.items}
-                  numColumns={COLUMNS}
-                  keyExtractor={(item) => item.id}
-                  keyboardShouldPersistTaps="handled"
-                  columnWrapperStyle={{ gap: GAP }}
-                  contentContainerStyle={{ padding: PADDING, gap: GAP, paddingBottom: PADDING + FLOATING_BAR_CLEARANCE }}
-                  initialNumToRender={24}
-                  maxToRenderPerBatch={24}
-                  windowSize={9}
-                  ListEmptyComponent={!loading && !error ? <Text style={styles.empty}>Keine Treffer.</Text> : undefined}
-                  renderItem={renderCover}
-                />
-              </View>
-            ))}
-          </ScrollView>
-        ) : null}
-      </View>
+      </Animated.View>
+      {/* Deckt die Statusleiste ab, damit der weggeschobene Kopf nicht hinter Uhrzeit und Akku durchscheint. */}
+      <View style={[styles.statusCover, { height: insets.top }]} />
     </View>
   );
 }
@@ -476,10 +539,13 @@ const styles = StyleSheet.create({
   filterBlock: { alignItems: 'center', gap: 8, marginTop: 16, marginBottom: 8 },
   resetLink: { color: colors.accentText, fontSize: 13, fontWeight: '600', paddingVertical: 6 },
   // Aktenreiter: Reiter oben, Mappe darunter. Der aktive Reiter hat die Farbe der Mappe und verdeckt deren Oberkante.
-  tabRow: { flexDirection: 'row', alignItems: 'flex-end', marginTop: 8, zIndex: 1 },
+  header: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: PAGE_BG },
+  collapsible: { paddingBottom: 8 },
+  statusCover: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: PAGE_BG },
+  tabRow: { flexDirection: 'row', alignItems: 'flex-end', zIndex: 1 },
   fileTab: {
     flex: 1,
-    height: 44,
+    height: TAB_HEIGHT,
     alignItems: 'center',
     justifyContent: 'center',
     borderTopLeftRadius: 34,
