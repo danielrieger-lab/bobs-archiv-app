@@ -43,11 +43,16 @@ export async function fetchTags(): Promise<TagMap | null> {
   }
 }
 
-// Alle vorkommenden Werte (alphabetisch) für die Auswahllisten.
+// Vibes, die in der Auswahl immer oben stehen (in dieser Reihenfolge), sobald sie bei einer Folge vorkommen.
+const PINNED: Record<keyof EpisodeTags, string[]> = { vibes: ['Sportfolge'], characters: [] };
+
+// Alle vorkommenden Werte für die Auswahllisten: angeheftete zuerst, dann alphabetisch.
 export function optionsFrom(tags: TagMap, key: keyof EpisodeTags): string[] {
   const set = new Set<string>();
   for (const t of Object.values(tags)) for (const v of t[key]) set.add(v);
-  return [...set].sort((a, b) => a.localeCompare(b, 'de'));
+  const pinned = PINNED[key].filter((v) => set.has(v));
+  const rest = [...set].filter((v) => !pinned.includes(v)).sort((x, y) => x.localeCompare(y, 'de'));
+  return [...pinned, ...rest];
 }
 
 // Vibe: die Folge hat MINDESTENS EINEN der gewählten Vibes.
