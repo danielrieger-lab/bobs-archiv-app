@@ -2,7 +2,8 @@
 //  - Originalserie, Specials, Kurzgeschichten, DiE DR3i und Die drei ??? Kids,
 //  - legt neue Einträge in der Tabelle "episodes" an (mit Sprecherliste),
 //  - aktualisiert geänderte Angaben (zum Beispiel nachgetragene Sprecher),
-//  - erzeugt für neue Einträge das Cover (farbig) und die Graustufen-Fassung und lädt beides in den Bucket "media".
+//  - erzeugt für neue Einträge das Cover (farbig) und die Graustufen-Fassung und lädt beides in den Bucket "media",
+//  - ergänzt die Titel aus extra-episodes.json (Hörspiele und Hörbücher, die dreimetadaten.de nicht führt).
 //
 // Bewertungen bleiben unberührt (eigene Tabelle). Es wird nie etwas gelöscht.
 // Aufruf:  node scripts/sync-episodes.mjs --dry     (nur anzeigen, was passieren würde)
@@ -11,7 +12,7 @@
 // Datenquelle: dreimetadaten.de (CC BY 4.0).
 
 import { pathToFileURL } from 'node:url';
-import { appendFile } from 'node:fs/promises';
+import { appendFile, readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
 
@@ -35,6 +36,8 @@ const TYPE_NAMES = { episode: 'Originalserie', special: 'Specials', kurz: 'Kurzg
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 const pad = (n, w) => String(n).padStart(w, '0');
 const norm = (s) => str(s).toLowerCase().replace(/\s+/g, ' ');
+// Für den Titelvergleich: Satzzeichen zählen nicht ("… voller Spannung!" = "… voller Spannung").
+const titleKey = (type, title) => `${type}|${norm(title).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}`;
 export const slug = (s) =>
   str(s)
     .toLowerCase()
@@ -141,6 +144,20 @@ export function mapItem(type, entry) {
   return { type, number, title, fields, sources: coverSources(entry) };
 }
 
+// Eintrag aus extra-episodes.json: feste ID, damit Bewertungen dauerhaft zugeordnet bleiben.
+export function mapExtra(entry) {
+  if (entry?.typ !== 'special' && entry?.typ !== 'kids') return null;
+  const item = mapItem(entry.typ, { ...entry, links: { cover: entry.cover } });
+  return item && { ...item, id: str(entry.id) || null };
+}
+
+// Titel, die dreimetadaten.de inzwischen selbst führt, kommen von dort und werden hier ausgelassen.
+export function withExtras(items, extras) {
+  const keys = new Set(items.map((it) => titleKey(it.type, it.title)));
+  const numbers = new Set(items.filter((it) => it.number).map((it) => `${it.type}|${it.number}`));
+  return [...items, ...extras.filter((x) => !keys.has(titleKey(x.type, x.title)) && !numbers.has(`${x.type}|${x.number}`))];
+}
+
 // Kurzgeschichten-Sammlung: jeder Teil ist eine eigene Geschichte, alle Teile teilen sich das Cover der Sammlung.
 export function mapKurzCollection(entry) {
   const group = str(entry?.titel);
@@ -204,7 +221,7 @@ const maxNumber = (existing, re) => {
 export function planSync({ episodes, items, existing }) {
   const byId = new Map(existing.map((r) => [r.id, r]));
   const byDmd = new Map(existing.filter((r) => r.dmd_id).map((r) => [`${r.type}|${r.dmd_id}`, r]));
-  const byTitle = new Map(existing.map((r) => [`${r.type}|${norm(r.title)}`, r]));
+  const byTitle = new Map(existing.map((r) => [titleKey(r.type, r.title), r]));
 
   const counters = {
     special: maxNumber(existing, /^S-(\d+)$/),
@@ -227,7 +244,7 @@ export function planSync({ episodes, items, existing }) {
     if (claimed.has(row.id)) return; // dieselbe Folge zweimal in der Quelle
     claimed.add(row.id);
     if (!ex) {
-      inserts.push(row);
+      inserts.push({ ...row, is_advent: row.is_advent ?? false }); // immer gesetzt, sonst schreibt der Sammel-Upsert NULL
     } else {
       const merged = mergeRow(ex, row);
       const changes = changedFields(ex, merged);
@@ -246,7 +263,8 @@ export function planSync({ episodes, items, existing }) {
       const candidate = byId.get(`${it.type === 'dr3i' ? 'D' : 'KD'}-${pad(it.number, 3)}`);
       if (candidate?.type === it.type) ex = candidate;
     }
-    if (!ex) ex = byTitle.get(`${it.type}|${norm(it.title)}`);
+    if (!ex && it.id && byId.get(it.id)?.type === it.type) ex = byId.get(it.id);
+    if (!ex) ex = byTitle.get(titleKey(it.type, it.title));
     if (ex && claimed.has(ex.id)) ex = undefined;
     return { it, ex };
   });
@@ -265,7 +283,10 @@ export function planSync({ episodes, items, existing }) {
     }
     let id;
     let cover;
-    if (it.type === 'special') {
+    if (it.id) {
+      id = it.id;
+      cover = `covers/extra-${slug(it.id)}.webp`;
+    } else if (it.type === 'special') {
       const n = ++counters.special;
       id = `S-${pad(n, 3)}`;
       cover = `covers/special-${pad(n, 3)}.webp`;
@@ -437,10 +458,12 @@ async function main() {
   await optional('kurzgeschichten', (l) => dedupe(l.flatMap(mapKurzCollection)));
   await optional('dr3i', (l) => dedupe(l.map((e) => mapItem('dr3i', e)).filter(Boolean)));
   await optional('kids', (l) => dedupe(l.map((e) => mapItem('kids', e)).filter(Boolean)));
+  const extraFile = JSON.parse(await readFile(new URL('./extra-episodes.json', import.meta.url), 'utf8'));
+  const allItems = withExtras(items, extraFile.extras.map(mapExtra).filter(Boolean));
   for (const w of warnings) console.warn(`WARNUNG: ${w}`);
 
   // 3) Plan
-  const { inserts, updates, coverJobs } = planSync({ episodes, items, existing });
+  const { inserts, updates, coverJobs } = planSync({ episodes, items: allItems, existing });
   const [colorFiles, grayFiles] = await Promise.all([listFiles(supabase, 'covers'), listFiles(supabase, 'covers-gray')]);
   const coverTodo = coverJobs.filter((j) => !colorFiles.has(j.file) || !grayFiles.has(j.file));
 

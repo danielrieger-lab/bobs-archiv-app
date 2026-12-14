@@ -1,0 +1,570 @@
+{
+  "extras": [
+    {
+      "typ": "kids",
+      "nummer": 104,
+      "titel": "Teuflische Küche",
+      "veröffentlichungsdatum": "2026-10-02",
+      "gesamtdauer": 4983173,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a8/90/31/a89031ac-159a-e183-e574-91230ff2e0e7/196873695976.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "kids",
+      "titel": "Adventskalender: 24 Tage voller Spannung!",
+      "id": "KD-X-adventskalender-24-tage-voller-spannung",
+      "veröffentlichungsdatum": "2026-11-13",
+      "gesamtdauer": 11615850,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/c2/95/93/c29593fd-124f-fba8-bdbd-a419b6381dd5/196873914930.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "kids",
+      "titel": "Mini-Fall 1: Vorsicht, Zaubertinte!",
+      "id": "KD-X-mini-fall-1-vorsicht-zaubertinte",
+      "veröffentlichungsdatum": "2023-04-28",
+      "gesamtdauer": 2671922,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/3c/57/31/3c573149-0d26-1834-f693-db6b854cbb03/196872226133.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "kids",
+      "titel": "Mini-Fall 2: Die Räuberjagd",
+      "id": "KD-X-mini-fall-2-die-raeuberjagd",
+      "veröffentlichungsdatum": "2023-06-23",
+      "gesamtdauer": 2350092,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/79/11/16/791116f5-e6de-3855-0a75-9bd73f1c53f1/196872226195.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "kids",
+      "titel": "Mini-Fall 3: Die Piratenbande",
+      "id": "KD-X-mini-fall-3-die-piratenbande",
+      "veröffentlichungsdatum": "2024-01-12",
+      "gesamtdauer": 2057375,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/82/39/8a/82398a62-1221-f6b8-d0f4-a2e2d2b61d25/196872226508.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "kids",
+      "titel": "Mini-Fall 4: Achtung, Dinos!",
+      "id": "KD-X-mini-fall-4-achtung-dinos",
+      "veröffentlichungsdatum": "2024-07-26",
+      "gesamtdauer": 2123879,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/27/90/9d/27909d7a-e783-1ffd-5452-9b1b4f021ff1/196872196610.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "kids",
+      "titel": "Mini-Fall 5: Alarm, die Ritter kommen!",
+      "id": "KD-X-mini-fall-5-alarm-die-ritter-kommen",
+      "veröffentlichungsdatum": "2024-11-15",
+      "gesamtdauer": 2212025,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/c3/58/e4/c358e41c-ab4c-bd55-88d9-80386a723617/196872212143.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "kids",
+      "titel": "Mini-Fall 6: Der Monsterschreck",
+      "id": "KD-X-mini-fall-6-der-monsterschreck",
+      "veröffentlichungsdatum": "2025-02-14",
+      "gesamtdauer": 2018774,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/f9/be/b9/f9beb9fc-d9ad-22ce-cff4-11ed13c4dcf2/196872535686.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "kids",
+      "titel": "Mini-Fall 7: Hilfe, Geisterzug",
+      "id": "KD-X-mini-fall-7-hilfe-geisterzug",
+      "veröffentlichungsdatum": "2025-06-13",
+      "gesamtdauer": 2400239,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/e5/cc/67/e5cc6772-6a9b-77cf-af74-7a7e7ac2877b/196872535747.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "kids",
+      "titel": "Mini-Fall 8: Ungeheuer in Sicht",
+      "id": "KD-X-mini-fall-8-ungeheuer-in-sicht",
+      "veröffentlichungsdatum": "2026-04-24",
+      "gesamtdauer": 2334733,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/40/8e/fa/408efadd-d2d2-454a-d3c5-3cf47a88bdc8/196873696003.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "kids",
+      "titel": "Mini-Fall 9: Der unsichtbare Dieb",
+      "id": "KD-X-mini-fall-9-der-unsichtbare-dieb",
+      "veröffentlichungsdatum": "2026-08-21",
+      "gesamtdauer": 2478437,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/fc/80/a3/fc80a30f-1d05-68f5-5bce-1451dfd7d92c/196873696027.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Das Geheimnis der Geisterinsel (Film-Hörspiel)",
+      "id": "S-X-das-geheimnis-der-geisterinsel-film-hoerspiel",
+      "veröffentlichungsdatum": "2007-11-02",
+      "gesamtdauer": 4509563,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/65/79/48/657948dd-0961-4fe7-0f6b-1025fc1cbf88/dj.jgnwurzx.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Das verfluchte Schloss (Film-Hörspiel)",
+      "id": "S-X-das-verfluchte-schloss-film-hoerspiel",
+      "veröffentlichungsdatum": "2009-03-13",
+      "gesamtdauer": 4736000,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music22/v4/20/ee/21/20ee2184-f87c-824f-5872-4dcdd6ca3cc7/dj.idrejxyq.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Erbe des Drachen (Film-Hörspiel)",
+      "id": "S-X-erbe-des-drachen-film-hoerspiel",
+      "veröffentlichungsdatum": "2023-01-27",
+      "gesamtdauer": 5954112,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/70/09/9b/70099b66-8817-80ce-995a-caa84c9fd8a0/196871061575.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "und der Karpatenhund (Film-Hörspiel)",
+      "id": "S-X-und-der-karpatenhund-film-hoerspiel",
+      "veröffentlichungsdatum": "2025-01-24",
+      "gesamtdauer": 6458603,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/6a/96/a3/6a96a3fb-fb2e-a6b4-7c2c-1db875ab4cb6/196872298086.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Toteninsel (Film-Hörspiel)",
+      "id": "S-X-toteninsel-film-hoerspiel",
+      "veröffentlichungsdatum": "2026-01-23",
+      "gesamtdauer": 6467720,
+      "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/42/ff/46/42ff46be-754f-e8bf-c22e-c8a96a2978a3/196873625119.jpg/600x600bb.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Rocky Beach Crimes: Mord unter Palmen",
+      "id": "S-X-rocky-beach-crimes-mord-unter-palmen",
+      "veröffentlichungsdatum": "2026-01-02",
+      "gesamtdauer": 17098000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/6c583092e369a0d71401e4e320522426/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Rocky Beach Crimes: Eiskalter Rausch",
+      "id": "S-X-rocky-beach-crimes-eiskalter-rausch",
+      "veröffentlichungsdatum": "2026-01-02",
+      "gesamtdauer": 17276000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/e116a3af6d23acdaea90011f03a6034b/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Rocky Beach Crimes: Tödliche Törtchen",
+      "id": "S-X-rocky-beach-crimes-toedliche-toertchen",
+      "veröffentlichungsdatum": "2026-01-02",
+      "gesamtdauer": 16451000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/b867506f8e934c28aad9efacec1a6c5d/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Die Auferstehung (Hörbuch)",
+      "autor": "Andreas Eschbach",
+      "id": "S-X-die-auferstehung-hoerbuch",
+      "veröffentlichungsdatum": "2025-08-22",
+      "gesamtdauer": 42131000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/412ff328e6ceb6fed7d4f6cedf1d6a8c/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Uve Teschner liest: Der dunkle Wächter",
+      "autor": "Ben Nevis",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Uve Teschner"
+        }
+      ],
+      "id": "S-X-uve-teschner-liest-der-dunkle-waechter",
+      "veröffentlichungsdatum": "2026-09-25",
+      "gesamtdauer": 11801000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/d9800983e9927f2755af72b960d595e3/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Cathlen Gawlich liest: und der Hexengarten",
+      "autor": "Kari Erlhoff",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Cathlen Gawlich"
+        }
+      ],
+      "id": "S-X-cathlen-gawlich-liest-und-der-hexengarten",
+      "veröffentlichungsdatum": "2026-07-03",
+      "gesamtdauer": 12179000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/5eef4ab5b0af2999c067b928bd8b27b9/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Hazel Brugger liest: und der weinende Sarg",
+      "autor": "Megan Stine",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Hazel Brugger"
+        }
+      ],
+      "id": "S-X-hazel-brugger-liest-und-der-weinende-sarg",
+      "veröffentlichungsdatum": "2025-06-27",
+      "gesamtdauer": 13954000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/72518a11c06ec8547da98b2c5c5ea7d6/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Kai Schwind liest: und das Bergmonster",
+      "autor": "M. V. Carey",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Kai Schwind"
+        }
+      ],
+      "id": "S-X-kai-schwind-liest-und-das-bergmonster",
+      "veröffentlichungsdatum": "2023-08-18",
+      "gesamtdauer": 13849000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/9dea88fda77e4eb161a3b93c0f7d5f1c/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Klaas Heufer-Umlauf liest: und der schrullige Millionär",
+      "autor": "M. V. Carey",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Klaas Heufer-Umlauf"
+        }
+      ],
+      "id": "S-X-klaas-heufer-umlauf-liest-und-der-schrullige-millionaer",
+      "veröffentlichungsdatum": "2023-06-16",
+      "gesamtdauer": 14756000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/b0f39e10ed39357d172617b9fef4f3bd/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Mai Thi Nguyen-Kim liest: und die rätselhaften Bilder",
+      "autor": "William Arden",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Mai Thi Nguyen-Kim"
+        }
+      ],
+      "id": "S-X-mai-thi-nguyen-kim-liest-und-die-raetselhaften-bilder",
+      "veröffentlichungsdatum": "2023-04-21",
+      "gesamtdauer": 13344000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/5c786098107d439512f0fe0db26a14f9/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Holger Mahlich liest: und die gefährliche Erbschaft",
+      "autor": "William Arden",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Holger Mahlich"
+        }
+      ],
+      "id": "S-X-holger-mahlich-liest-und-die-gefaehrliche-erbschaft",
+      "veröffentlichungsdatum": "2023-02-03",
+      "gesamtdauer": 16309000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/696802a1259e13e8edd6382a6b7ac0e4/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Eckart Dux liest: und der Höhlenmensch",
+      "autor": "M. V. Carey",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Eckart Dux"
+        }
+      ],
+      "id": "S-X-eckart-dux-liest-und-der-hoehlenmensch",
+      "veröffentlichungsdatum": "2022-12-09",
+      "gesamtdauer": 20561000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/4142e0b2e15456157c0c21457bd57caf/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Nicholas Müller liest: und die silberne Spinne",
+      "autor": "Robert Arthur",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Nicholas Müller"
+        }
+      ],
+      "id": "S-X-nicholas-mueller-liest-und-die-silberne-spinne",
+      "veröffentlichungsdatum": "2022-11-04",
+      "gesamtdauer": 12779000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/6d330f2e17f0a1d2f7cfaaef0dd73aff/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Jan Böhmermann liest: und die flüsternde Mumie",
+      "autor": "Robert Arthur",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Jan Böhmermann"
+        }
+      ],
+      "id": "S-X-jan-boehmermann-liest-und-die-fluesternde-mumie",
+      "veröffentlichungsdatum": "2022-10-21",
+      "gesamtdauer": 14936000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/eb99a1e4e9ed0d58351986090f968f94/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Karin Lieneweg liest: und der sprechende Totenkopf",
+      "autor": "Robert Arthur",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Karin Lieneweg"
+        }
+      ],
+      "id": "S-X-karin-lieneweg-liest-und-der-sprechende-totenkopf",
+      "veröffentlichungsdatum": "2021-12-17",
+      "gesamtdauer": 20034000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/361600f40e4c2f19c558e29800325c6f/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Sascha Draeger liest: und der gestohlene Preis",
+      "autor": "Marc Brandel",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Sascha Draeger"
+        }
+      ],
+      "id": "S-X-sascha-draeger-liest-und-der-gestohlene-preis",
+      "veröffentlichungsdatum": "2021-10-29",
+      "gesamtdauer": 13943000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/1d4c2711ede4e8be0b467d3af8ff0753/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Axel Prahl liest: und die schwarze Katze",
+      "autor": "William Arden",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Axel Prahl"
+        }
+      ],
+      "id": "S-X-axel-prahl-liest-und-die-schwarze-katze",
+      "veröffentlichungsdatum": "2021-08-27",
+      "gesamtdauer": 15293000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/ef33a7839fff212c76e6da77fa8e9575/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Jürgen Thormann liest: und der Zauberspiegel",
+      "autor": "M. V. Carey",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Jürgen Thormann"
+        }
+      ],
+      "id": "S-X-juergen-thormann-liest-und-der-zauberspiegel",
+      "veröffentlichungsdatum": "2021-06-18",
+      "gesamtdauer": 16448000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/817234226c2e5e1ec8fe039e35c0c9f7/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Judy Winter liest: und der Ameisenmensch",
+      "autor": "M. V. Carey",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Judy Winter"
+        }
+      ],
+      "id": "S-X-judy-winter-liest-und-der-ameisenmensch",
+      "veröffentlichungsdatum": "2021-04-23",
+      "gesamtdauer": 15698000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/fe810174d38cfc217fb10bf714b9cee9/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Katrin Fröhlich liest: und die singende Schlange",
+      "autor": "M. V. Carey",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Katrin Fröhlich"
+        }
+      ],
+      "id": "S-X-katrin-froehlich-liest-und-die-singende-schlange",
+      "veröffentlichungsdatum": "2020-08-21",
+      "gesamtdauer": 16019000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/930db03ccbd820b3f5a6a5daa1efced0/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Oliver Kalkofe liest: und der lachende Schatten",
+      "autor": "William Arden",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Oliver Kalkofe"
+        }
+      ],
+      "id": "S-X-oliver-kalkofe-liest-und-der-lachende-schatten",
+      "veröffentlichungsdatum": "2020-05-29",
+      "gesamtdauer": 14950000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/92143847b802102f694ec45d76f48f25/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Tim Grobe liest: und der Fluch des Rubins",
+      "autor": "Robert Arthur",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Tim Grobe"
+        }
+      ],
+      "id": "S-X-tim-grobe-liest-und-der-fluch-des-rubins",
+      "veröffentlichungsdatum": "2020-03-27",
+      "gesamtdauer": 14335000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/2fd7f04efd7d20c6d203c68fd4dbf6be/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Henning May liest: und der seltsame Wecker",
+      "autor": "Robert Arthur",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Henning May"
+        }
+      ],
+      "id": "S-X-henning-may-liest-und-der-seltsame-wecker",
+      "veröffentlichungsdatum": "2020-02-21",
+      "gesamtdauer": 13971000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/186763a0173959d62c5e0e1861dcfbeb/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Jessica Schwarz liest: und der magische Kreis",
+      "autor": "M. V. Carey",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Jessica Schwarz"
+        }
+      ],
+      "id": "S-X-jessica-schwarz-liest-und-der-magische-kreis",
+      "veröffentlichungsdatum": "2020-01-17",
+      "gesamtdauer": 13964000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/7d406524ac260194f8855bda8309d58a/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Bela B liest: und der tanzende Teufel",
+      "autor": "William Arden",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Bela B"
+        }
+      ],
+      "id": "S-X-bela-b-liest-und-der-tanzende-teufel",
+      "veröffentlichungsdatum": "2019-12-13",
+      "gesamtdauer": 13267000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/eb479df0fe926caeb61eef953e0c198a/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Andreas Fröhlich liest: und der Karpatenhund",
+      "autor": "M. V. Carey",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Andreas Fröhlich"
+        }
+      ],
+      "id": "S-X-andreas-froehlich-liest-und-der-karpatenhund",
+      "veröffentlichungsdatum": "2019-11-22",
+      "gesamtdauer": 15685000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/62f04d73225cfacf6c19292455918117/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Jens Wawrczeck liest: und das Gespensterschloß",
+      "autor": "Robert Arthur",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Jens Wawrczeck"
+        }
+      ],
+      "id": "S-X-jens-wawrczeck-liest-und-das-gespensterschloss",
+      "veröffentlichungsdatum": "2019-11-22",
+      "gesamtdauer": 16244000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/aaef2c1b07b3e6de0e688101455fe26a/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Oliver Rohrbeck liest: und der Super-Papagei",
+      "autor": "Robert Arthur",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Oliver Rohrbeck"
+        }
+      ],
+      "id": "S-X-oliver-rohrbeck-liest-und-der-super-papagei",
+      "veröffentlichungsdatum": "2019-11-22",
+      "gesamtdauer": 17190000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/977ae3568690c1f1718df2653ff9a543/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Jannik Schümann liest: und der Phantomsee",
+      "autor": "William Arden",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Jannik Schümann"
+        }
+      ],
+      "id": "S-X-jannik-schuemann-liest-und-der-phantomsee",
+      "veröffentlichungsdatum": "2019-11-08",
+      "gesamtdauer": 14401000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/1e93039e471c2d04df7bebed3b63bef1/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Anna Thalbach liest: und die Geisterinsel",
+      "autor": "Robert Arthur",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Anna Thalbach"
+        }
+      ],
+      "id": "S-X-anna-thalbach-liest-und-die-geisterinsel",
+      "veröffentlichungsdatum": "2019-10-18",
+      "gesamtdauer": 12781000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/304edf22cd6ea036ddc10227291f8761/1000x1000-000000-80-0-0.jpg"
+    },
+    {
+      "typ": "special",
+      "titel": "Bastian Pastewka liest: und der grüne Geist",
+      "autor": "Robert Arthur",
+      "sprechrollen": [
+        {
+          "rolle": "Lesung",
+          "sprecher": "Bastian Pastewka"
+        }
+      ],
+      "id": "S-X-bastian-pastewka-liest-und-der-gruene-geist",
+      "veröffentlichungsdatum": "2019-09-06",
+      "gesamtdauer": 14009000,
+      "cover": "https://cdn-images.dzcdn.net/images/cover/fcba5106c9a0064cda22a2b3172f86fe/1000x1000-000000-80-0-0.jpg"
+    }
+  ]
+}
