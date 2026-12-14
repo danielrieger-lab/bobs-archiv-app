@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ProfileCard } from '@/components/ProfileCard';
 import { Text, TextInput } from '@/components/Themed';
 import {
   addFriend,
@@ -25,9 +26,14 @@ async function loadFriendsData(): Promise<Loaded> {
   return { code: code.code, friends: list.data, error: code.error || list.error };
 }
 
-// Social: eigener Freundecode zum Weitergeben, Code eines anderen eingeben, Freundesliste.
+// Abstand zwischen den Visitenkarten und wie weit die nächste Karte am Rand hervorschaut.
+const CARD_GAP = 12;
+const CARD_PEEK = 24;
+
+// Social: Visitenkarten der Freunde, eigener Freundecode zum Weitergeben, Code eines anderen eingeben, Freundesliste.
 // (Ersetzt die frühere Bingo-Seite. Die Bingo-Logik und -Daten bleiben in src/lib/bingo.ts und der Tabelle bingo_cards.)
 export default function SocialScreen() {
+  const { width: screenWidth } = useWindowDimensions();
   const [myCode, setMyCode] = useState('');
   const [friends, setFriends] = useState<Friend[]>([]);
   const [loading, setLoading] = useState(true);
@@ -125,6 +131,9 @@ export default function SocialScreen() {
 
   const canSubmit = normalizeFriendCode(input).length === FRIEND_CODE_LENGTH && !adding;
 
+  const cards = friends.flatMap((f) => (f.card ? [{ id: f.id, card: f.card }] : []));
+  const cardWidth = Math.min(screenWidth - 32 - (cards.length > 1 ? CARD_PEEK : 0), 520);
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       {loadError ? (
@@ -140,6 +149,23 @@ export default function SocialScreen() {
             <Text style={styles.link}>Erneut versuchen</Text>
           </Pressable>
         </View>
+      ) : null}
+
+      {/* Visitenkarten der Freunde: eine Karte steht fest, mehrere lassen sich seitlich wischen. */}
+      {cards.length > 0 ? (
+        <ScrollView
+          horizontal
+          style={styles.cards}
+          contentContainerStyle={styles.cardsContent}
+          showsHorizontalScrollIndicator={false}
+          scrollEnabled={cards.length > 1}
+          snapToInterval={cardWidth + CARD_GAP}
+          decelerationRate="fast"
+        >
+          {cards.map(({ id, card }) => (
+            <ProfileCard key={id} profile={card} width={cardWidth} />
+          ))}
+        </ScrollView>
       ) : null}
 
       <View style={styles.card}>
@@ -215,6 +241,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   container: { padding: 16, gap: 12, paddingBottom: FLOATING_BAR_CLEARANCE + 16 },
   card: { borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 14, gap: 8, backgroundColor: colors.surface },
+  cards: { marginHorizontal: -16, flexGrow: 0 },
+  cardsContent: { paddingHorizontal: 16, gap: CARD_GAP, flexGrow: 1, justifyContent: 'center' },
   h2: { fontSize: 20, fontWeight: '700' },
   text: { fontSize: 15, color: colors.textSoft },
   muted: { color: colors.muted, fontSize: 14 },

@@ -21,7 +21,7 @@ export const RANKS = ['Erster Detektiv', 'Zweiter Detektiv', 'Recherchen und Arc
 
 const key = (uid: string) => `cache:profile:${uid}`;
 
-function mapProfile(raw: unknown): Profile {
+export function mapProfile(raw: unknown): Profile {
   const r = (raw ?? {}) as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   const displayName = str(r.display_name);

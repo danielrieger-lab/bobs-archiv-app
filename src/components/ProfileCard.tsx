@@ -51,7 +51,8 @@ function Fingerprint({ size }: { size: number }) {
   );
 }
 
-type Props = { profile: Profile; width: number; onEdit: () => void };
+// onEdit fehlt bei den Karten der Freunde: dann ist der Fingerabdruck nur Verzierung.
+type Props = { profile: Profile; width: number; onEdit?: () => void };
 
 // Visitenkarte: Name, @Nutzername, Mitgliedsnummer, Rang, Profilbild, Fingerabdruck (öffnet "Bearbeiten"), Ausstellungsdatum.
 export function ProfileCard({ profile, width, onEdit }: Props) {
@@ -82,6 +83,8 @@ export function ProfileCard({ profile, width, onEdit }: Props) {
 
       <Pressable
         onPress={onEdit}
+        disabled={!onEdit}
+        accessible={!!onEdit}
         hitSlop={12}
         style={{ position: 'absolute', left: 500 * k, top: 268 * k }}
         accessibilityRole="button"

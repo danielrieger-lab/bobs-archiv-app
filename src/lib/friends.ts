@@ -4,9 +4,11 @@
 // nur an, was sie bekommt.
 
 import { notifyDataChanged } from '@/lib/offline';
+import { mapProfile, type Profile } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
 
-export type Friend = { id: string; name: string; since: string | null };
+// card: Visitenkarte des Freundes. null, wenn sie (noch) nicht geladen werden konnte.
+export type Friend = { id: string; name: string; since: string | null; card: Profile | null };
 
 export type AddFriendResult =
   | { ok: true; friend: Friend }
@@ -48,12 +50,23 @@ export async function fetchMyFriendCode(): Promise<{ code: string; error: string
   }
 }
 
+// Visitenkarten der Freunde (Freundes-ID -> Karte). Schlägt das fehl, bleibt die Freundesliste trotzdem nutzbar.
+async function fetchFriendCards(): Promise<Map<string, Profile>> {
+  try {
+    const { data, error } = await supabase.rpc('friend_cards');
+    if (error) return new Map();
+    return new Map(((data ?? []) as { id: string }[]).map((r) => [r.id, mapProfile(r)]));
+  } catch {
+    return new Map();
+  }
+}
+
 export async function fetchFriends(): Promise<{ data: Friend[] | null; error: string }> {
   try {
-    const { data, error } = await supabase.rpc('list_friends');
+    const [{ data, error }, cards] = await Promise.all([supabase.rpc('list_friends'), fetchFriendCards()]);
     if (error) return { data: null, error: friendly(error.message) };
     const rows = (data ?? []) as { id: string; display_name: string | null; since: string | null }[];
-    return { data: rows.map((r) => ({ id: r.id, name: r.display_name || 'Unbekannt', since: r.since })), error: '' };
+    return { data: rows.map((r) => ({ id: r.id, name: r.display_name || 'Unbekannt', since: r.since, card: cards.get(r.id) ?? null })), error: '' };
   } catch (e) {
     return { data: null, error: friendly(String(e)) };
   }
@@ -71,7 +84,7 @@ export async function addFriend(input: string): Promise<AddFriendResult> {
     switch (res.status) {
       case 'ok':
         notifyDataChanged();
-        return { ok: true, friend: { id: res.id ?? '', name: res.display_name || 'Unbekannt', since: null } };
+        return { ok: true, friend: { id: res.id ?? '', name: res.display_name || 'Unbekannt', since: null, card: null } };
       case 'self':
         return { ok: false, message: 'Das ist dein eigener Freundecode.' };
       case 'not_found':
