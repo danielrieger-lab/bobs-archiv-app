@@ -8,6 +8,7 @@ import type { Comparison, SharedRating } from '@/lib/comparison';
 import { coverUrl } from '@/lib/covers';
 import { fetchComparison } from '@/lib/friends';
 import type { Profile } from '@/lib/profile';
+import { useFlip } from '@/lib/useFlip';
 
 // Eine Zeile der Rückseite: Cover (öffnet die Folge), Titel und beide Gesamtratings.
 function ResultRow({ label, entry, empty, friendName, k }: { label: string; entry: SharedRating | null; empty: string; friendName: string; k: number }) {
@@ -46,18 +47,14 @@ function ResultRow({ label, entry, empty, friendName, k }: { label: string; entr
 // Visitenkarte eines Freundes. Tippen dreht sie um: Auf der Rückseite stehen die Folgen mit der größten
 // Übereinstimmung und der größten Abweichung. Der Vergleich wird bei jedem Umdrehen frisch geladen.
 export function FriendCard({ friendId, card, width }: { friendId: string; card: Profile; width: number }) {
-  const [turn] = useState(() => new Animated.Value(0));
-  const [flipped, setFlipped] = useState(false);
+  const { flipped, flip, front, back } = useFlip();
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [error, setError] = useState('');
   const { height, radius, k } = cardSize(width);
   const name = card.displayName || 'Unbekannt';
 
-  const flip = () => {
-    const next = !flipped;
-    setFlipped(next);
-    Animated.timing(turn, { toValue: next ? 1 : 0, duration: 450, useNativeDriver: true }).start();
-    if (!next) return;
+  const turnOver = () => {
+    if (!flip()) return;
     setError('');
     fetchComparison(friendId).then((res) => {
       if (res.data) setComparison(res.data);
@@ -65,26 +62,20 @@ export function FriendCard({ friendId, card, width }: { friendId: string; card: 
     });
   };
 
-  // Beide Seiten drehen sich gemeinsam, auf halbem Weg wird von der einen auf die andere gewechselt.
-  const face = (from: string, to: string, visible: [number, number]) => ({
-    opacity: turn.interpolate({ inputRange: [0, 0.499, 0.5, 1], outputRange: [visible[0], visible[0], visible[1], visible[1]] }),
-    transform: [{ perspective: 1200 }, { rotateY: turn.interpolate({ inputRange: [0, 1], outputRange: [from, to] }) }],
-  });
-
   return (
     <Pressable
-      onPress={flip}
+      onPress={turnOver}
       style={{ width, height }}
       accessible={!flipped}
       accessibilityRole="button"
       accessibilityLabel={`Visitenkarte von ${name}`}
       accessibilityHint="Dreht die Karte um und zeigt euren Vergleich"
     >
-      <Animated.View style={[styles.face, face('0deg', '180deg', [1, 0])]} pointerEvents="none">
+      <Animated.View style={[styles.face, front]} pointerEvents="none">
         <ProfileCard profile={card} width={width} />
       </Animated.View>
       <Animated.View
-        style={[styles.face, styles.back, { borderRadius: radius, paddingHorizontal: 42 * k }, face('-180deg', '0deg', [0, 1])]}
+        style={[styles.face, styles.back, { borderRadius: radius, paddingHorizontal: 42 * k }, back]}
         pointerEvents={flipped ? 'box-none' : 'none'}
         accessibilityElementsHidden={!flipped}
         importantForAccessibility={flipped ? 'auto' : 'no-hide-descendants'}

@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { EpisodeOfMonthTile } from '@/components/EpisodeOfMonthTile';
 import { FriendCard } from '@/components/FriendCard';
 import { PhoneAvalanche } from '@/components/PhoneAvalanche';
 import { Text, TextInput } from '@/components/Themed';
@@ -135,6 +136,8 @@ export default function SocialScreen() {
   const cards = friends.flatMap((f) => (f.card ? [{ id: f.id, card: f.card }] : []));
   const cardWidth = Math.min(screenWidth - 32 - (cards.length > 1 ? CARD_PEEK : 0), 520);
 
+  const tileWidth = Math.floor((screenWidth - 32 - CARD_GAP) / 2);
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       {loadError ? (
@@ -169,8 +172,11 @@ export default function SocialScreen() {
         </ScrollView>
       ) : null}
 
-      {/* Linke Hälfte der Seite */}
-      <PhoneAvalanche width={Math.floor((screenWidth - 32 - CARD_GAP) / 2)} friends={friends} />
+      {/* Zwei Kacheln nebeneinander, jede über die halbe Breite */}
+      <View style={styles.tiles}>
+        <PhoneAvalanche width={tileWidth} friends={friends} />
+        <EpisodeOfMonthTile width={tileWidth} />
+      </View>
 
       <View style={styles.card}>
         <Text style={styles.h2}>Dein Freundecode</Text>
@@ -247,6 +253,7 @@ const styles = StyleSheet.create({
   card: { borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 14, gap: 8, backgroundColor: colors.surface },
   cards: { marginHorizontal: -16, flexGrow: 0 },
   cardsContent: { paddingHorizontal: 16, gap: CARD_GAP, flexGrow: 1, justifyContent: 'center' },
+  tiles: { flexDirection: 'row', gap: CARD_GAP },
   h2: { fontSize: 20, fontWeight: '700' },
   text: { fontSize: 15, color: colors.textSoft },
   muted: { color: colors.muted, fontSize: 14 },
