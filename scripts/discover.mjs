@@ -9,9 +9,7 @@ const DEEZER = 'https://api.deezer.com';
 const FEEDS = [
   { source: 'iTunes', type: 'special', id: 201306317 },
   { source: 'iTunes', type: 'kids', id: 305761269 },
-  { source: 'Deezer', type: 'special', id: 71513 },
-  { source: 'Deezer', type: 'kids', id: 1576343 },
-  { source: 'Deezer', type: 'special', id: 361033712, prefix: 'Rocky Beach Crimes: ' },
+  { source: 'Deezer', type: 'special', id: 71513, readings: true }, // Lesungen führt nur Deezer
 ];
 const WINDOW_DAYS = 365; // ältere Veröffentlichungen gelten als bekannt
 const MAX_AUTO = 10; // Schutz, falls eine Quelle plötzlich Unsinn liefert
@@ -45,16 +43,18 @@ export function classify(raw) {
 export function buildKnown(rows) {
   const cores = new Set();
   const numbers = new Set();
+  const readings = new Set();
   for (const { type, title } of rows) {
     const kids = type === 'kids';
     const group = kids ? 'kids' : 'special';
+    if (/ liest: /.test(title)) readings.add(titleCore(title));
     const numbered = title.match(/^(Folge|Kids) (\d+): (.+)$/);
     const mini = title.match(/^Mini-Fall (\d+): (.+)$/);
     if (numbered) numbers.add(`${group}|${numbered[2]}`);
     if (mini) numbers.add(`mini|${mini[1]}`);
     cores.add(`${group}|${titleCore(numbered?.[3] ?? mini?.[2] ?? title)}`);
   }
-  return { cores, numbers };
+  return { cores, numbers, readings: readings.size };
 }
 
 export function isKnown(found, type, known) {
@@ -120,13 +120,18 @@ export async function discover({ known, authors, ignore = [], today, getJson, sl
       albums = await readFeed(feed, getJson);
       if (albums.length === 0) throw new Error('keine Einträge');
     } catch (e) {
-      warnings.push(`Suche ${feed.source} (${feed.prefix ? 'Rocky Beach Crimes' : feed.type === 'kids' ? 'Kids' : 'Die drei ???'}): übersprungen: ${e.message}`);
+      warnings.push(`Suche ${feed.source} (${feed.type === 'kids' ? 'Kids' : 'Die drei ???'}): übersprungen: ${e.message}`);
       continue;
+    }
+    // Deezer zeigt je nach Land des Servers weniger Titel. Fehlen bekannte Lesungen, würden auch neue übersehen.
+    if (feed.readings) {
+      const listed = albums.filter((a) => a.title && classify(a.title).kind === 'lesung').length;
+      if (listed < known.readings / 2) warnings.push(`Suche Deezer: Liste unvollständig (${listed} von ${known.readings} bekannten Lesungen). Neue Lesungen werden hier nicht erkannt.`);
     }
     for (const album of albums) {
       if (!album.title || !/^\d{4}-\d{2}-\d{2}$/.test(album.date ?? '') || album.date < since) continue;
       if (ignored.some((re) => re.test(album.title))) continue;
-      const found = classify((feed.prefix ?? '') + album.title);
+      const found = classify(album.title);
       if (isKnown(found, feed.type, known)) continue;
       const key = `${feed.type}|${found.kind === 'mini' ? `mini ${titleCore(found.name)}` : titleCore(found.title)}`;
       if (seen.has(key)) continue;

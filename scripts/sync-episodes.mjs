@@ -98,12 +98,20 @@ function baseFields(entry, title) {
   };
 }
 
+// dreimetadaten.de verweist teils auf alte Apple-Adressen (a1.mzstatic.com/r40/…), die den Zugriff verweigern.
+// Dasselbe Bild liegt unter der aktuellen Adresse. null = keine alte Apple-Adresse.
+export function currentAppleCover(url) {
+  const m = url.match(/^https?:\/\/a\d+\.mzstatic\.com\/[^/]+\/(Music\d*\/.+\.(?:jpe?g|png))$/i);
+  return m ? `https://is1-ssl.mzstatic.com/image/thumb/${m[1]}/600x600bb.jpg` : null;
+}
+
 const coverSources = (...entries) => {
   const out = [];
   for (const e of entries) {
     for (const key of ['cover', 'cover_dreifragezeichen', 'cover_kosmos', 'cover_itunes', 'artwork']) {
       const u = e?.links?.[key];
-      if (typeof u === 'string' && u !== '' && !out.includes(u)) out.push(u);
+      if (typeof u !== 'string' || u === '') continue;
+      for (const s of [currentAppleCover(u), u]) if (s && !out.includes(s)) out.push(s);
     }
   }
   return out;
