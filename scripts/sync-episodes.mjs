@@ -3,7 +3,8 @@
 //  - legt neue Einträge in der Tabelle "episodes" an (mit Sprecherliste),
 //  - aktualisiert geänderte Angaben (zum Beispiel nachgetragene Sprecher),
 //  - erzeugt für neue Einträge das Cover (farbig) und die Graustufen-Fassung und lädt beides in den Bucket "media",
-//  - ergänzt die Titel aus extra-episodes.json (Hörspiele und Hörbücher, die dreimetadaten.de nicht führt).
+//  - ergänzt die Titel aus extra-episodes.json (Hörspiele und Hörbücher, die dreimetadaten.de nicht führt),
+//  - sucht bei iTunes und Deezer nach weiteren Neuerscheinungen (siehe discover.mjs).
 //
 // Bewertungen bleiben unberührt (eigene Tabelle). Es wird nie etwas gelöscht.
 // Aufruf:  node scripts/sync-episodes.mjs --dry     (nur anzeigen, was passieren würde)
@@ -15,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 import { appendFile, readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
+import { buildKnown, discover, titleCore } from './discover.mjs';
 
 const BUCKET = 'media';
 const BASE = 'https://dreimetadaten.de/data/';
@@ -459,12 +461,25 @@ async function main() {
   await optional('dr3i', (l) => dedupe(l.map((e) => mapItem('dr3i', e)).filter(Boolean)));
   await optional('kids', (l) => dedupe(l.map((e) => mapItem('kids', e)).filter(Boolean)));
   const extraFile = JSON.parse(await readFile(new URL('./extra-episodes.json', import.meta.url), 'utf8'));
-  const allItems = withExtras(items, extraFile.extras.map(mapExtra).filter(Boolean));
+  const listedItems = withExtras(items, extraFile.extras.map(mapExtra).filter(Boolean));
+  const [colorFiles, grayFiles] = await Promise.all([listFiles(supabase, 'covers'), listFiles(supabase, 'covers-gray')]);
+
+  // 3) Neuerscheinungen suchen. Früher gefundene Titel ohne Cover gelten als unbekannt, damit das Cover nachgeholt wird.
+  const complete = existing.filter((r) => !/-X-/.test(r.id) || !r.cover_path || colorFiles.has(r.cover_path.replace(/^covers\//, '')));
+  const found = await discover({
+    known: buildKnown([...complete, ...episodes.map((e) => e.row), ...listedItems]),
+    authors: new Map(serieList.map((e) => [titleCore(str(e.titel)), str(e.autor)])),
+    ignore: extraFile.ignorieren,
+    today: new Date().toISOString().slice(0, 10),
+    getJson: fetchWithRetry,
+    slug,
+  });
+  warnings.push(...found.warnings);
+  const allItems = [...listedItems, ...found.entries.map(mapExtra).filter(Boolean)];
   for (const w of warnings) console.warn(`WARNUNG: ${w}`);
 
-  // 3) Plan
+  // 4) Plan
   const { inserts, updates, coverJobs } = planSync({ episodes, items: allItems, existing });
-  const [colorFiles, grayFiles] = await Promise.all([listFiles(supabase, 'covers'), listFiles(supabase, 'covers-gray')]);
   const coverTodo = coverJobs.filter((j) => !colorFiles.has(j.file) || !grayFiles.has(j.file));
 
   const lines = [];
@@ -476,6 +491,8 @@ async function main() {
   if (updates.length > 80) lines.push(`  … und ${updates.length - 80} weitere`);
   lines.push(`Fehlende Cover: ${coverTodo.length}`);
   for (const j of coverTodo) lines.push(`  # ${j.file}`);
+  if (found.upcoming.length > 0) lines.push('', 'Angekündigt (iTunes/Deezer):', ...found.upcoming.map((l) => `  > ${l}`));
+  if (found.suggestions.length > 0) lines.push('', 'Vorschläge, nicht im Katalog (übernehmen: scripts/extra-episodes.json):', ...found.suggestions.map((l) => `  ? ${l}`));
   console.log(lines.join('\n'));
 
   if (dryRun) {
@@ -484,7 +501,7 @@ async function main() {
     return;
   }
 
-  // 4) Cover (zuerst, damit neue Einträge sofort mit Bild erscheinen). Ein Fehler hier bricht nichts ab,
+  // 5) Cover (zuerst, damit neue Einträge sofort mit Bild erscheinen). Ein Fehler hier bricht nichts ab,
   //    der nächste Lauf versucht es erneut, weil fehlende Dateien im Bucket erkannt werden.
   let coverFailures = 0;
   for (const job of coverTodo) {
@@ -514,7 +531,7 @@ async function main() {
     }
   }
 
-  // 5) Einträge schreiben
+  // 6) Einträge schreiben
   const rows = [...inserts, ...updates.map((u) => u.row)];
   for (let i = 0; i < rows.length; i += 50) {
     const chunk = rows.slice(i, i + 50);

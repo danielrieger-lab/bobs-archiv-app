@@ -1,4 +1,11 @@
 {
+  "ignorieren": [
+    "Fälle$",
+    " / ",
+    "\\d+er[- ]Box",
+    "Kopfhörer-Hörspiel",
+    "Soundtrack"
+  ],
   "extras": [
     {
       "typ": "kids",
