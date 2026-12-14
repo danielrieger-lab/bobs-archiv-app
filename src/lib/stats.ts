@@ -1,6 +1,7 @@
 // Berechnungen für die Statistik-Seite. Nachgebaut nach der PWA (App.tsx), damit die Zahlen übereinstimmen.
 // Eingabe: der Folgenkatalog und die EIGENEN Bewertungen des angemeldeten Nutzers.
 
+import { ADVENT_DAYS, activeMode } from '@/lib/advent';
 import type { Row } from '@/lib/offline';
 
 export type Play = {
@@ -15,7 +16,8 @@ export type Play = {
   characterDynamics: number;
   nostalgia: number;
   scariness: number; // Gruselfaktor
-  playCount: number; // Wiedergaben
+  playCount: number; // Wiedergaben (vollständige Durchläufe)
+  heardRuns: number; // gehörter Umfang in Durchläufen, bei Adventskalendern auch Bruchteile (1 Tag = 1/24)
   firstHeard: string;
   lastHeard: string;
   favorite: string;
@@ -38,6 +40,9 @@ export function buildPlays(episodes: Row[], ratings: Record<string, Row>): Play[
       r.notes && typeof r.notes === 'object'
         ? Object.values(r.notes as Record<string, unknown>).map(text).filter(Boolean)
         : [];
+    // Adventskalender nach Tagen: play_count ist die Summe über alle Tage, ein Tag ist 1/24 der Folge.
+    const plays = Math.max(0, Math.trunc(num(r.play_count)));
+    const heardRuns = activeMode(r) === 'days' ? plays / ADVENT_DAYS.length : plays;
     return {
       id: e.id as string,
       title: (e.title as string) ?? '',
@@ -50,7 +55,8 @@ export function buildPlays(episodes: Row[], ratings: Record<string, Row>): Play[
       characterDynamics: num(r.character_dynamics),
       nostalgia: num(r.nostalgia),
       scariness: num(r.scariness),
-      playCount: Math.max(0, Math.trunc(num(r.play_count))),
+      playCount: Math.floor(heardRuns),
+      heardRuns,
       firstHeard: text(r.first_heard_on),
       lastHeard: text(r.last_heard_on),
       favorite: text(r.favorite_character),
@@ -87,7 +93,7 @@ const hasHeardEvidence = (p: Play): boolean =>
   p.description !== '' ||
   p.noteCount > 0;
 
-export const isHeard = (p: Play): boolean => p.playCount > 0 || hasHeardEvidence(p);
+export const isHeard = (p: Play): boolean => p.heardRuns > 0 || hasHeardEvidence(p);
 
 // Dieselbe Regel für eine einzelne Bewertungszeile aus der Datenbank (ohne Zeile = nicht gehört).
 export function ratingIsHeard(row: Row | undefined): boolean {
@@ -133,8 +139,8 @@ export function computeStats(plays: Play[]): Stats {
 
   const averageRating = ranked.length > 0 ? ranked.reduce((t, i) => t + i.rating, 0) / ranked.length : 0;
 
-  // Gehörte Zeit: Dauer der Folge mal Anzahl der Wiedergaben (wie in der PWA).
-  const totalHeardTimeMs = heard.reduce((total, p) => total + p.durationMs * p.playCount, 0);
+  // Gehörte Zeit: Dauer der Folge mal Anzahl der Wiedergaben (wie in der PWA), bei Adventskalendern anteilig je Tag.
+  const totalHeardTimeMs = heard.reduce((total, p) => total + p.durationMs * p.heardRuns, 0);
 
   const scary = plays
     .filter((p) => p.scariness > 0)
