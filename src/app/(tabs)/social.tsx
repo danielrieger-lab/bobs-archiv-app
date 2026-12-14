@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { FriendCard } from '@/components/FriendCard';
+import { PhoneAvalanche } from '@/components/PhoneAvalanche';
 import { Text, TextInput } from '@/components/Themed';
 import {
   addFriend,
@@ -167,6 +168,9 @@ export default function SocialScreen() {
           ))}
         </ScrollView>
       ) : null}
+
+      {/* Linke Hälfte der Seite */}
+      <PhoneAvalanche width={Math.floor((screenWidth - 32 - CARD_GAP) / 2)} friends={friends} />
 
       <View style={styles.card}>
         <Text style={styles.h2}>Dein Freundecode</Text>
