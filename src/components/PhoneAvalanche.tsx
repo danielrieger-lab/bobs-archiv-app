@@ -3,16 +3,34 @@ import { AppState, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-
 import Svg, { Path } from 'react-native-svg';
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { BingoWindow } from '@/components/BingoWindow';
 import { NewPhoneMessage } from '@/components/NewPhoneMessage';
 import { PhoneAvalancheButton } from '@/components/PhoneAvalancheButton';
 import { Text } from '@/components/Themed';
+import { answerBingo } from '@/lib/bingoGames';
 import { coverUrl } from '@/lib/covers';
 import type { Friend } from '@/lib/friends';
 import { fetchPhoneMessages, markPhoneMessageRead, messageTime, newMessagesText, type PhoneMessage } from '@/lib/phoneMessages';
 import { colors } from '@/lib/theme';
 
 // Ein Beitrag auf dem Anrufbeantworter: Datum, Uhrzeit, Absender. Geöffnet zeigt er Nachricht und Folge.
-function MessageEntry({ message, open, onToggle, onEpisode }: { message: PhoneMessage; open: boolean; onToggle: () => void; onEpisode: () => void }) {
+function MessageEntry({
+  message,
+  open,
+  busy,
+  onToggle,
+  onEpisode,
+  onAnswer,
+  onBingo,
+}: {
+  message: PhoneMessage;
+  open: boolean;
+  busy: boolean;
+  onToggle: () => void;
+  onEpisode: () => void;
+  onAnswer: (accept: boolean) => void;
+  onBingo: () => void;
+}) {
   const { date, time } = messageTime(message.createdAt);
   return (
     <View style={[styles.entry, message.isNew && styles.entryNew]}>
@@ -50,6 +68,22 @@ function MessageEntry({ message, open, onToggle, onEpisode }: { message: PhoneMe
               <Text style={styles.link}>Folge ansehen</Text>
             </View>
           </Pressable>
+          {message.bingo?.status === 'invited' ? (
+            <View style={styles.answers}>
+              <Pressable style={[styles.button, styles.answer, busy && styles.disabled]} onPress={() => onAnswer(true)} disabled={busy} accessibilityRole="button">
+                <Text style={styles.buttonText}>Annehmen</Text>
+              </Pressable>
+              <Pressable style={[styles.button, styles.answer, styles.decline, busy && styles.disabled]} onPress={() => onAnswer(false)} disabled={busy} accessibilityRole="button">
+                <Text style={styles.buttonText}>Ablehnen</Text>
+              </Pressable>
+            </View>
+          ) : message.bingo?.status === 'declined' ? (
+            <Text style={styles.declined}>Du hast die Einladung abgelehnt.</Text>
+          ) : message.bingo ? (
+            <Pressable style={styles.button} onPress={onBingo} accessibilityRole="button">
+              <Text style={styles.buttonText}>Zum Bingo</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -66,6 +100,8 @@ export function PhoneAvalanche({ width, friends }: { width: number; friends: Fri
   const [composing, setComposing] = useState(false);
   const [openId, setOpenId] = useState('');
   const [sentTo, setSentTo] = useState('');
+  const [bingoId, setBingoId] = useState(''); // geöffnetes Bingo aus einer Einladung
+  const [answering, setAnswering] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetchPhoneMessages();
@@ -98,6 +134,16 @@ export function PhoneAvalanche({ width, friends }: { width: number; friends: Fri
     if (!m.isNew) return;
     setHeardIds((ids) => [...ids, m.id]);
     void markPhoneMessageRead(m.id);
+  };
+
+  // Angenommen: Das Bingo öffnet sich sofort zum Ausfüllen.
+  const answer = async (id: string, accept: boolean) => {
+    setAnswering(true);
+    const res = await answerBingo(id, accept);
+    await load();
+    setAnswering(false);
+    if (res.error) setError(res.error);
+    else if (accept) setBingoId(id);
   };
 
   const close = () => {
@@ -139,7 +185,10 @@ export function PhoneAvalanche({ width, friends }: { width: number; friends: Fri
                   key={m.id}
                   message={m}
                   open={openId === m.id}
+                  busy={answering}
                   onToggle={() => toggle(m)}
+                  onAnswer={(accept) => void answer(m.bingo?.id ?? '', accept)}
+                  onBingo={() => setBingoId(m.bingo?.id ?? '')}
                   onEpisode={() => {
                     close();
                     router.push(`/episode/${m.episodeId}`);
@@ -160,6 +209,16 @@ export function PhoneAvalanche({ width, friends }: { width: number; friends: Fri
             onSent={(name) => {
               setComposing(false);
               setSentTo(name);
+            }}
+          />
+        ) : null}
+        {bingoId ? (
+          <BingoWindow
+            friends={friends}
+            gameId={bingoId}
+            onClose={() => {
+              setBingoId('');
+              void load();
             }}
           />
         ) : null}
@@ -197,6 +256,11 @@ const styles = StyleSheet.create({
   episode: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   cover: { width: 72, height: 72, borderRadius: 8, backgroundColor: colors.surfaceAlt },
   episodeTitle: { fontSize: 15, fontWeight: '600' },
+  answers: { flexDirection: 'row', gap: 8 },
+  answer: { flex: 1 },
+  decline: { backgroundColor: colors.surfaceAlt, borderWidth: 1, borderColor: colors.borderStrong },
+  declined: { fontSize: 14, color: colors.muted },
+  disabled: { opacity: 0.45 },
   link: { color: colors.accentText, fontSize: 14, fontWeight: '600' },
   close: { color: colors.accentText, fontSize: 15, fontWeight: '600', textAlign: 'center', paddingVertical: 4 },
 });

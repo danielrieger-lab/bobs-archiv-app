@@ -1,6 +1,7 @@
 // Telefonlawine: Hinweise auf eine Folge an Freunde schicken und empfangene Hinweise lesen.
 // Wer wem schreiben darf und wer was sieht, regelt die Datenbank (siehe supabase/migrations/).
 
+import type { BingoStatus } from '@/lib/bingoGames';
 import { isNetworkError } from '@/lib/offline';
 import { supabase } from '@/lib/supabase';
 
@@ -13,6 +14,7 @@ export type PhoneMessage = {
   episodeId: string;
   episodeTitle: string;
   coverPath: string | null;
+  bingo: { id: string; status: BingoStatus } | null; // gesetzt, wenn die Nachricht eine Einladung zum Bingo ist
 };
 
 export const MESSAGE_MAX_LENGTH = 1000;
@@ -36,6 +38,8 @@ export async function fetchPhoneMessages(): Promise<{ data: PhoneMessage[] | nul
       episode_id: string;
       episode_title: string | null;
       cover_path: string | null;
+      bingo_id?: string | null;
+      bingo_status?: BingoStatus | null;
     }[];
     return {
       data: rows.map((r) => ({
@@ -47,6 +51,7 @@ export async function fetchPhoneMessages(): Promise<{ data: PhoneMessage[] | nul
         episodeId: r.episode_id,
         episodeTitle: r.episode_title ?? '',
         coverPath: r.cover_path,
+        bingo: r.bingo_id && r.bingo_status ? { id: r.bingo_id, status: r.bingo_status } : null,
       })),
       error: '',
     };

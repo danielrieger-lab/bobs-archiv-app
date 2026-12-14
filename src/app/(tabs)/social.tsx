@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { BingoTile } from '@/components/BingoTile';
 import { EpisodeOfMonthTile } from '@/components/EpisodeOfMonthTile';
 import { FriendCard } from '@/components/FriendCard';
 import { PhoneAvalanche } from '@/components/PhoneAvalanche';
@@ -33,7 +34,7 @@ const CARD_GAP = 12;
 const CARD_PEEK = 24;
 
 // Social: Visitenkarten der Freunde, eigener Freundecode zum Weitergeben, Code eines anderen eingeben, Freundesliste.
-// (Ersetzt die frühere Bingo-Seite. Die Bingo-Logik und -Daten bleiben in src/lib/bingo.ts und der Tabelle bingo_cards.)
+// (Das Bingo hier nutzt src/lib/bingoGames.ts. Die Karten der früheren Bingo-Seite liegen weiter in src/lib/bingo.ts und der Tabelle bingo_cards.)
 export default function SocialScreen() {
   const { width: screenWidth } = useWindowDimensions();
   const [myCode, setMyCode] = useState('');
@@ -177,6 +178,7 @@ export default function SocialScreen() {
         <PhoneAvalanche width={tileWidth} friends={friends} />
         <EpisodeOfMonthTile width={tileWidth} />
       </View>
+      <BingoTile width={tileWidth} friends={friends} />
 
       <View style={styles.card}>
         <Text style={styles.h2}>Dein Freundecode</Text>
