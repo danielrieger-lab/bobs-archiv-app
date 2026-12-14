@@ -3,7 +3,8 @@
 // Kategorien. Kommentare sieht jeder von jedem. Das regelt die Datenbank (siehe supabase/migrations/), die App zeigt
 // nur an, was sie bekommt.
 
-import { notifyDataChanged } from '@/lib/offline';
+import { compareRatings, type Comparison } from '@/lib/comparison';
+import { isNetworkError, notifyDataChanged } from '@/lib/offline';
 import { mapProfile, type Profile } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
 
@@ -69,6 +70,31 @@ export async function fetchFriends(): Promise<{ data: Friend[] | null; error: st
     return { data: rows.map((r) => ({ id: r.id, name: r.display_name || 'Unbekannt', since: r.since, card: cards.get(r.id) ?? null })), error: '' };
   } catch (e) {
     return { data: null, error: friendly(String(e)) };
+  }
+}
+
+// Vergleich der eigenen Gesamtratings mit denen eines Freundes (alle Folgen, die beide bewertet haben).
+export async function fetchComparison(friendId: string): Promise<{ data: Comparison | null; error: string }> {
+  const explain = (message: string) =>
+    isNetworkError(message) ? 'Für den Vergleich brauchst du eine Internetverbindung.' : 'Der Vergleich konnte nicht geladen werden.';
+  try {
+    const { data, error } = await supabase.rpc('friend_comparison', { p_friend: friendId });
+    if (error) return { data: null, error: explain(error.message) };
+    const rows = (data ?? []) as { episode_id: string; title: string | null; cover_path: string | null; mine: unknown; theirs: unknown }[];
+    return {
+      data: compareRatings(
+        rows.map((r) => ({
+          episodeId: r.episode_id,
+          title: r.title ?? '',
+          coverPath: r.cover_path,
+          mine: Number(r.mine),
+          theirs: Number(r.theirs),
+        })),
+      ),
+      error: '',
+    };
+  } catch (e) {
+    return { data: null, error: explain(String(e)) };
   }
 }
 

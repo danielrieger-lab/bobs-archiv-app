@@ -12,6 +12,13 @@ const PHOTO_BG = '#C8D1DB';
 const DESIGN_W = 864;
 const DESIGN_H = 474;
 
+export const CARD_BLUE = BLUE;
+// Höhe, Eckenradius und Maßstab der Karte bei gegebener Breite (auch für die Rückseite bei Freunden).
+export function cardSize(width: number) {
+  const k = width / DESIGN_W;
+  return { height: DESIGN_H * k, radius: 64 * k, k };
+}
+
 // Profilbild als Foto: Porträt oder graue Silhouette auf hellgrauem Grund.
 export function AvatarPhoto({ avatar, width }: { avatar: string; width: number }) {
   const choice = avatarFor(avatar);
@@ -56,11 +63,11 @@ type Props = { profile: Profile; width: number; onEdit?: () => void };
 
 // Visitenkarte: Name, @Nutzername, Mitgliedsnummer, Rang, Profilbild, Fingerabdruck (öffnet "Bearbeiten"), Ausstellungsdatum.
 export function ProfileCard({ profile, width, onEdit }: Props) {
-  const k = width / DESIGN_W;
+  const { height, radius, k } = cardSize(width);
   const photoW = 196 * k;
   const issued = formatIssued(profile.createdAt);
   return (
-    <View style={[styles.card, { width, height: DESIGN_H * k, borderRadius: 64 * k }]}>
+    <View style={[styles.card, { width, height, borderRadius: radius }]}>
       <View style={{ position: 'absolute', left: 42 * k, top: 52 * k, right: 300 * k }}>
         <Text style={[styles.name, { fontSize: 62 * k, lineHeight: 72 * k }]} numberOfLines={1} adjustsFontSizeToFit>
           {profile.cardName || profile.displayName || 'Unbekannt'}
@@ -81,17 +88,15 @@ export function ProfileCard({ profile, width, onEdit }: Props) {
         <AvatarPhoto avatar={profile.avatar} width={photoW} />
       </View>
 
-      <Pressable
-        onPress={onEdit}
-        disabled={!onEdit}
-        accessible={!!onEdit}
-        hitSlop={12}
-        style={{ position: 'absolute', left: 500 * k, top: 268 * k }}
-        accessibilityRole="button"
-        accessibilityLabel="Profil bearbeiten"
-      >
-        <Fingerprint size={124 * k} />
-      </Pressable>
+      <View style={{ position: 'absolute', left: 500 * k, top: 268 * k }}>
+        {onEdit ? (
+          <Pressable onPress={onEdit} hitSlop={12} accessibilityRole="button" accessibilityLabel="Profil bearbeiten">
+            <Fingerprint size={124 * k} />
+          </Pressable>
+        ) : (
+          <Fingerprint size={124 * k} />
+        )}
+      </View>
 
       {issued ? (
         <Text style={[styles.issued, { right: 88 * k, top: 374 * k, fontSize: 24 * k, lineHeight: 27 * k }]}>

@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { ProfileCard } from '@/components/ProfileCard';
+import { FriendCard } from '@/components/FriendCard';
 import { Text, TextInput } from '@/components/Themed';
 import {
   addFriend,
@@ -163,7 +163,7 @@ export default function SocialScreen() {
           decelerationRate="fast"
         >
           {cards.map(({ id, card }) => (
-            <ProfileCard key={id} profile={card} width={cardWidth} />
+            <FriendCard key={id} friendId={id} card={card} width={cardWidth} />
           ))}
         </ScrollView>
       ) : null}
