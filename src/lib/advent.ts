@@ -1,5 +1,6 @@
 // Adventskalender-Folgen: je Tag (1-24) eine eigene Bewertung. Die Gesamtbewertung der Folge ist der Mittelwert
-// der Gesamtbewertungen der einzelnen Tage. Reine Rechenfunktionen ohne Netzwerk.
+// der Gesamtbewertungen der einzelnen Tage. Wahlweise bewertet man die Folge stattdessen als Ganzes (wie jede
+// andere Folge). Reine Rechenfunktionen ohne Netzwerk.
 
 export type DayRow = Record<string, any>;
 export const ADVENT_DAYS = Array.from({ length: 24 }, (_, i) => i + 1);
@@ -53,7 +54,8 @@ function mostFrequent(values: string[]): string {
 // Zeile für die normale Tabelle "ratings": jede Kategorie ist der Mittelwert über die bewerteten Tage.
 // Dann ergibt die übliche Formel (Summe der fünf Kategorien / 5) genau den Mittelwert der Tages-Gesamtbewertungen,
 // und Startseite, Statistik und die Ansicht der anderen funktionieren ohne Änderung.
-export function aggregateAdvent(rows: DayRow[]): DayRow {
+// whole: die Bewertung als ganze Folge, falls vorhanden. Sie wird in den privaten Notizen mitgeführt (siehe wholeRating).
+export function aggregateAdvent(rows: DayRow[], whole: DayRow | null = null): DayRow {
   const rated = rows.filter((r) => dayOverall(rowScores(r)) !== null);
   const mean = (key: string) => (rated.length > 0 ? round4(rated.reduce((t, r) => t + num(r[key]), 0) / rated.length) : 0);
   const dates = (key: string) => rows.map((r) => (typeof r[key] === 'string' ? (r[key] as string) : '')).filter(Boolean).sort();
@@ -74,8 +76,44 @@ export function aggregateAdvent(rows: DayRow[]): DayRow {
     first_heard_on: first[0] ?? null,
     last_heard_on: last[last.length - 1] ?? null,
     description: `Adventskalender: ${rows.length} von 24 Tagen bewertet`,
-    notes: {},
+    notes: whole ? { [WHOLE_KEY]: whole } : {},
   };
+}
+
+// ---------------------------------------------------------------------------
+// Auswahl: einzelne Tage oder ganze Folge
+// ---------------------------------------------------------------------------
+// In der Tabelle "ratings" steht immer die Fassung, die gerade zählt. Die andere bleibt erhalten:
+//  - Tagesbewertungen liegen ohnehin in "advent_ratings".
+//  - Die Bewertung als ganze Folge liegt, solange die Tage zählen, in notes[WHOLE_KEY]. Notizen sind privat
+//    (friend_ratings() gibt sie nicht weiter), und alle Auswertungen lesen dort nur Texte.
+export type AdventMode = 'days' | 'whole';
+const WHOLE_KEY = 'ganze_folge';
+
+const WHOLE_FIELDS = [
+  'atmosphere', 'story', 'character_dynamics', 'replay_value', 'nostalgia', 'scariness',
+  'favorite_character', 'most_hated_character', 'is_classic', 'heard_in_bobcast', 'play_count',
+  'first_heard_on', 'last_heard_on', 'description', 'notes', 'rated_on', 'rated_time',
+];
+
+// Ist die Zeile aus "ratings" der Mittelwert der Tage? Erkennbar an der Beschreibung, die aggregateAdvent schreibt
+// (gilt auch für Bewertungen aus älteren App-Versionen).
+const isAggregate = (row: DayRow): boolean => /^Adventskalender: \d+ von 24 Tagen bewertet$/.test(String(row.description ?? ''));
+
+// Welche Fassung zählt gerade? null = noch keine Bewertung.
+export function activeMode(row: DayRow | null | undefined): AdventMode | null {
+  if (!row) return null;
+  return isAggregate(row) ? 'days' : 'whole';
+}
+
+// Die Bewertung als ganze Folge, egal welche Fassung gerade zählt. null = keine vorhanden.
+export function wholeRating(row: DayRow | null | undefined): DayRow | null {
+  if (!row) return null;
+  if (isAggregate(row)) {
+    const kept = row.notes?.[WHOLE_KEY];
+    return kept && typeof kept === 'object' ? (kept as DayRow) : null;
+  }
+  return Object.fromEntries(WHOLE_FIELDS.filter((k) => row[k] !== undefined).map((k) => [k, row[k]]));
 }
 
 export function byDay(rows: DayRow[]): Record<number, DayRow> {

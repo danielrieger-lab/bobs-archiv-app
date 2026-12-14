@@ -141,7 +141,12 @@ export function mapSerieEntry(entry) {
 export function mapItem(type, entry) {
   const raw = str(entry?.titel);
   if (!raw) return null;
-  if (type === 'special') return { type, number: null, title: raw, fields: baseFields(entry, raw), sources: coverSources(entry) };
+  if (type === 'special') {
+    const fields = baseFields(entry, raw);
+    // Die Weihnachts-Specials sind Adventskalender mit genau 24 Kapiteln. Auch hier wird nur "true" gesetzt.
+    if (Array.isArray(entry.kapitel) && entry.kapitel.length === 24) fields.is_advent = true;
+    return { type, number: null, title: raw, fields, sources: coverSources(entry) };
+  }
 
   if (entry.unvollständig && !parseDate(entry.veröffentlichungsdatum)) return null;
   const number = Number.isFinite(Number(entry.nummer)) && Number(entry.nummer) > 0 ? Number(entry.nummer) : null;
