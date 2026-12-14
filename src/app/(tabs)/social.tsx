@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { BingoTile } from '@/components/BingoTile';
+import { CommunityTile } from '@/components/CommunityTile';
 import { EpisodeOfMonthTile } from '@/components/EpisodeOfMonthTile';
 import { FriendCard } from '@/components/FriendCard';
 import { PhoneAvalanche } from '@/components/PhoneAvalanche';
@@ -173,12 +174,15 @@ export default function SocialScreen() {
         </ScrollView>
       ) : null}
 
-      {/* Zwei Kacheln nebeneinander, jede über die halbe Breite */}
+      {/* Je zwei Kacheln nebeneinander, jede über die halbe Breite */}
       <View style={styles.tiles}>
         <PhoneAvalanche width={tileWidth} friends={friends} />
         <EpisodeOfMonthTile width={tileWidth} />
       </View>
-      <BingoTile width={tileWidth} friends={friends} />
+      <View style={styles.tiles}>
+        <BingoTile width={tileWidth} friends={friends} />
+        <CommunityTile width={tileWidth} />
+      </View>
 
       <View style={styles.card}>
         <Text style={styles.h2}>Dein Freundecode</Text>

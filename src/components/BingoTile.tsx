@@ -78,7 +78,7 @@ export function BingoTile({ width, friends }: { width: number; friends: Friend[]
 }
 
 const styles = StyleSheet.create({
-  tile: { alignItems: 'center', gap: 10, paddingVertical: 14, borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.surface },
+  tile: { alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 14, borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.surface },
   pressed: { opacity: 0.6 },
   title: { fontSize: 22, lineHeight: 27, fontWeight: '800', letterSpacing: 1 },
   badge: { backgroundColor: colors.warnBg, borderRadius: 10, paddingVertical: 4, paddingHorizontal: 10 },
