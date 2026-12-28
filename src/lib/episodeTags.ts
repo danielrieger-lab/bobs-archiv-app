@@ -3,6 +3,7 @@
 // oder ist keine Verbindung da, bleibt der Filter einfach leer und die App läuft normal weiter.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { CATALOG_MAX_AGE } from '@/lib/offline';
 import { supabase } from '@/lib/supabase';
 
 export type EpisodeTags = { vibes: string[]; characters: string[] };
@@ -13,7 +14,17 @@ const KEY = 'cache:episode-tags';
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()) : [];
 
+// Wie der Folgenkatalog: nach dem Start der App nur alle paar Stunden neu laden.
+let loaded: TagMap | null = null;
+let loadedAt = 0;
+
+// Beim nächsten fetchTags() auf jeden Fall den Server fragen.
+export function expireTags(): void {
+  loadedAt = 0;
+}
+
 export async function readTagsCache(): Promise<TagMap | null> {
+  if (loaded) return loaded;
   try {
     const raw = await AsyncStorage.getItem(KEY);
     return raw ? (JSON.parse(raw) as TagMap) : null;
@@ -24,6 +35,7 @@ export async function readTagsCache(): Promise<TagMap | null> {
 
 // Gibt null zurück, wenn nichts geladen werden konnte (dann bleibt der bisherige Stand bestehen).
 export async function fetchTags(): Promise<TagMap | null> {
+  if (loaded && loadedAt > 0 && Date.now() - loadedAt < CATALOG_MAX_AGE) return loaded;
   try {
     const map: TagMap = {};
     for (let from = 0; ; from += 1000) {
@@ -37,6 +49,11 @@ export async function fetchTags(): Promise<TagMap | null> {
       if (data.length < 1000) break;
     }
     await AsyncStorage.setItem(KEY, JSON.stringify(map)).catch(() => {});
+    // Leer kann auch heißen: keine gültige Anmeldung. Dann beim nächsten Mal wieder fragen.
+    if (Object.keys(map).length > 0) {
+      loaded = map;
+      loadedAt = Date.now();
+    }
     return map;
   } catch {
     return null;

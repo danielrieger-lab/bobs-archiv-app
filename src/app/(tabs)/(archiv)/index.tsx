@@ -18,7 +18,7 @@ import { MultiSelectDropdown } from '@/components/MultiSelectDropdown';
 import { Text, TextInput } from '@/components/Themed';
 import { coverUrl } from '@/lib/covers';
 import { charactersInCast, MIT_CHARACTERS } from '@/lib/characters';
-import { fetchTags, matchesTags, optionsFrom, readTagsCache, toggleValue, type TagMap } from '@/lib/episodeTags';
+import { expireTags, fetchTags, matchesTags, optionsFrom, readTagsCache, toggleValue, type TagMap } from '@/lib/episodeTags';
 import {
   anyFilterActive,
   FILTER_LABELS,
@@ -30,12 +30,14 @@ import {
   type Filters,
 } from '@/lib/filters';
 import {
+  expireEpisodes,
   fetchEpisodes,
   fetchMyRatings,
   flushOutbox,
   getCurrentUserId,
   isNetworkError,
   pendingEpisodeIds,
+  keepSame,
   readEpisodesCache,
   readMyRatings,
   signOutLocal,
@@ -131,8 +133,8 @@ export default function EpisodeList() {
         if (!uid) return;
         const [ratings, pend] = await Promise.all([readMyRatings(uid), pendingEpisodeIds(uid)]);
         if (!active) return;
-        setRatings(ratings);
-        setPending(pend);
+        setRatings(keepSame(ratings));
+        setPending(keepSame(pend));
       };
 
       (async () => {
@@ -153,8 +155,8 @@ export default function EpisodeList() {
         if (!active) return;
         if (cachedEpisodes) {
           setEpisodes(cachedEpisodes as Episode[]);
-          setRatings(cachedRatings);
-          setPending(pend);
+          setRatings(keepSame(cachedRatings));
+          setPending(keepSame(pend));
           setLoading(false);
         }
 
@@ -176,8 +178,8 @@ export default function EpisodeList() {
           setOffline(false);
           setError('');
           setEpisodes(eps.data as Episode[]);
-          setRatings(mine.data);
-          setPending(stillPending);
+          setRatings(keepSame(mine.data));
+          setPending(keepSame(stillPending));
 
           // Die jeweils benötigte Fassung (farbig oder Graustufen) im Hintergrund laden.
           const urls = (eps.data as Episode[])
@@ -230,6 +232,8 @@ export default function EpisodeList() {
   }, [episodes, tags]);
 
   const retry = () => {
+    expireEpisodes();
+    expireTags();
     setLoading(true);
     setReloadKey((k) => k + 1);
   };

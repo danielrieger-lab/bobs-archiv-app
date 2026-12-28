@@ -36,7 +36,7 @@ const CARD_GAP = 12;
 const CARD_PEEK = 24;
 
 // Social: Visitenkarten der Freunde, eigener Freundecode zum Weitergeben, Code eines anderen eingeben, Freundesliste.
-// (Das Bingo hier nutzt src/lib/bingoGames.ts. Die Karten der früheren Bingo-Seite liegen weiter in src/lib/bingo.ts und der Tabelle bingo_cards.)
+// (Die Karten der früheren Bingo-Seite liegen noch in der Tabelle bingo_cards, die App liest sie nicht mehr.)
 export default function SocialScreen() {
   const { width: screenWidth } = useWindowDimensions();
   const [myCode, setMyCode] = useState('');

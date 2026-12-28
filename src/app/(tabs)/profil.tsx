@@ -16,6 +16,7 @@ import {
   flushOutbox,
   getCurrentUserId,
   isNetworkError,
+  keepSame,
   readEpisodesCache,
   readMyRatings,
   subscribeOffline,
@@ -87,7 +88,7 @@ export default function ProfilScreen() {
         });
         if (cachedEpisodes) {
           setEpisodes(cachedEpisodes);
-          setRatings(cachedRatings);
+          setRatings(keepSame(cachedRatings));
           setLoading(false);
         }
 
@@ -106,7 +107,7 @@ export default function ProfilScreen() {
           setOffline(false);
           setError('');
           setEpisodes(eps.data);
-          setRatings(mine.data);
+          setRatings(keepSame(mine.data));
           const fresh = await fetchSummaries(uid, Object.keys(mine.data));
           if (active && fresh) setSummaries(fresh);
         }
@@ -118,7 +119,7 @@ export default function ProfilScreen() {
         const uid = await getCurrentUserId();
         if (!uid) return;
         const fresh = await readMyRatings(uid);
-        if (active) setRatings(fresh);
+        if (active) setRatings(keepSame(fresh));
       });
       return () => {
         active = false;

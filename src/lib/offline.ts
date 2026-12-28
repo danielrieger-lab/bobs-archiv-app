@@ -55,6 +55,24 @@ async function writeJson(key: string, value: unknown): Promise<void> {
   }
 }
 
+// Gleicher Inhalt? Damit Bildschirme bei unveränderten Daten nicht neu rechnen und zeichnen.
+export function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  if (a instanceof Set && b instanceof Set) return a.size === b.size && [...a].every((v) => b.has(v));
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const x = a as Row;
+  const y = b as Row;
+  const keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((k) => k in y && sameData(x[k], y[k]));
+}
+
+// Für setState: behält den bisherigen Stand, wenn sich nichts geändert hat.
+export const keepSame =
+  <T,>(next: T) =>
+  (current: T): T =>
+    sameData(current, next) ? current : next;
+
 // Benachrichtigungen, damit offene Bildschirme sich aus dem Zwischenspeicher aktualisieren.
 const listeners = new Set<() => void>();
 export function subscribeOffline(listener: () => void): () => void {
@@ -125,11 +143,27 @@ export async function signOutLocal(): Promise<void> {
 // ---------------------------------------------------------------------------
 // Folgenkatalog
 // ---------------------------------------------------------------------------
-export function readEpisodesCache(): Promise<Row[] | null> {
-  return readJson<Row[]>(KEY_EPISODES);
+// Der Katalog ändert sich selten: Er bleibt im Arbeitsspeicher und wird nach dem Start der App nur alle paar Stunden
+// neu geladen. Alle Bildschirme bekommen dieselbe Liste (nicht verändern!), dadurch zeichnen sie auch nicht unnötig neu.
+export const CATALOG_MAX_AGE = 3 * 60 * 60 * 1000;
+let catalog: Row[] | null = null;
+let catalogLoadedAt = 0; // 0 = seit dem Start noch nicht vom Server geladen
+
+export async function readEpisodesCache(): Promise<Row[] | null> {
+  if (catalog) return catalog;
+  const stored = await readJson<Row[]>(KEY_EPISODES);
+  // Inzwischen kann der Server schon geantwortet haben, dann gilt dessen Stand.
+  if (!catalog && stored?.length) catalog = stored;
+  return catalog ?? stored;
+}
+
+// Beim nächsten fetchEpisodes() auf jeden Fall den Server fragen.
+export function expireEpisodes(): void {
+  catalogLoadedAt = 0;
 }
 
 export async function fetchEpisodes(): Promise<{ data: Row[] | null; error: string }> {
+  if (catalog && catalogLoadedAt > 0 && Date.now() - catalogLoadedAt < CATALOG_MAX_AGE) return { data: catalog, error: '' };
   try {
     const { data, error } = await supabase
       .from('episodes')
@@ -138,6 +172,12 @@ export async function fetchEpisodes(): Promise<{ data: Row[] | null; error: stri
       .order('id');
     if (error) return { data: null, error: error.message };
     await writeJson(KEY_EPISODES, data);
+    // Eine leere Antwort (z. B. ohne gültige Anmeldung) nicht als aktuellen Katalog merken.
+    if (data.length > 0) {
+      if (!sameData(catalog, data)) catalog = data as Row[];
+      catalogLoadedAt = Date.now();
+      return { data: catalog, error: '' };
+    }
     return { data: data as Row[], error: '' };
   } catch (e) {
     return { data: null, error: String(e) };

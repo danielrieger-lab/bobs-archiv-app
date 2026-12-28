@@ -9,7 +9,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { AddToPlaylist } from '@/components/AddToPlaylist';
 import { RatingStars, IconToggle } from '@/components/RatingIcons';
 import { CharacterCard } from '@/components/CharacterCarousel';
-import { DropdownScrollView, type CharacterOption } from '@/components/CharacterInput';
+import { DropdownScrollView } from '@/components/CharacterInput';
 import {
   activeMode,
   ADVENT_DAYS,
@@ -25,6 +25,7 @@ import { coverUrl } from '@/lib/covers';
 import {
   cacheSavedRating,
   fetchComments,
+  expireEpisodes,
   fetchEpisodes,
   fetchMyRating,
   fetchOthers,
@@ -95,25 +96,6 @@ function formatIsoDate(iso: string): string {
 const CAST_GAP = 12;
 
 const shortTime = (t: string) => t.slice(0, 5);
-
-// Aus der Sprecherliste der Folge (episodes.cast_list) die Charakternamen für die Vorschläge bilden.
-// Rollen heißen z. B. "Justus Jonas, Erster Detektiv": als Name zählt der Teil vor dem Komma.
-// Die reine Rolle "Erzähler" ist kein Charakter und wird weggelassen.
-function castOptions(raw: unknown): CharacterOption[] {
-  if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
-  const out: CharacterOption[] = [];
-  for (const entry of raw) {
-    const e = entry as { rolle?: unknown; sprecher?: unknown } | null;
-    if (!e || typeof e.rolle !== 'string') continue;
-    const name = e.rolle.split(',')[0].trim();
-    const key = name.toLowerCase();
-    if (!name || key === 'erzähler' || seen.has(key)) continue;
-    seen.add(key);
-    out.push({ name, speaker: typeof e.sprecher === 'string' ? e.sprecher : '' });
-  }
-  return out;
-}
 
 // Komplette Sprecherliste (Rolle, Sprecher, ggf. Pseudonym) für den Reiter "Charaktere".
 function fullCast(raw: unknown): Array<{ role: string; speaker: string; pseudonym: string }> {
@@ -278,7 +260,6 @@ export default function EpisodeDetail() {
   const [section, setSection] = useState(0); // 0 = Bewertung, 1 = Kommentare, 2 = Charaktere
   const [castGridWidth, setCastGridWidth] = useState(0);
   const [markTarget, setMarkTarget] = useState<string | null>(null); // Rolle, für die das Popup offen ist
-  const [characters, setCharacters] = useState<CharacterOption[]>([]);
   const [scores, setScores] = useState<Scores>(EMPTY_SCORES);
   const [favorite, setFavorite] = useState('');
   const [description, setDescription] = useState('');
@@ -347,7 +328,6 @@ export default function EpisodeDetail() {
       setCover(coverUrl(ep.cover_path as string | null));
       setAuthor(typeof ep.author === 'string' ? ep.author.trim() : '');
       setYear(typeof ep.release_year === 'number' ? ep.release_year : null);
-      setCharacters(castOptions(ep.cast_list));
       setDurationMs(Number(ep.duration_ms) > 0 ? Number(ep.duration_ms) : 0);
       setCastList(fullCast(ep.cast_list));
       return true;
@@ -391,6 +371,8 @@ export default function EpisodeDetail() {
       // 2) Wartende Bewertungen senden, danach aktuelle Daten vom Server holen.
       await flushOutbox(uid);
       if (!active) return;
+      // Unbekannte Folge (z. B. gerade erst erschienen): den Katalog auf jeden Fall neu laden.
+      if (!haveEpisode) expireEpisodes();
       const eps = haveEpisode ? null : await fetchEpisodes();
       if (!active) return;
       if (eps?.data) showEpisode(eps.data);
