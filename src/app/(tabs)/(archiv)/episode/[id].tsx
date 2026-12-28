@@ -42,6 +42,7 @@ import {
   type RatingSummary,
   type Row,
 } from '@/lib/offline';
+import { overallScore } from '@/lib/rating';
 import { supabase } from '@/lib/supabase';
 
 // Skala 0-5 (0 = noch nicht bewertet). Die Skalen für Nostalgie und Gruselfaktor
@@ -205,13 +206,6 @@ function mapOtherRating(r: Row): OtherRating {
   };
 }
 
-// Gesamtrating wie in der Statistik: Atmosphäre + Story + Charakterdynamik + Wiederhörenswert + Nostalgie, geteilt durch 5.
-// Ohne Punkte in diesen Kategorien gibt es (noch) kein Gesamtrating.
-function overall(s: Scores): number | null {
-  const sum = s.atmosphere + s.story + s.character_dynamics + s.replay_value + s.nostalgia;
-  const rated = s.atmosphere > 0 || s.story > 0 || s.character_dynamics > 0 || s.replay_value > 0 || s.nostalgia !== 0;
-  return rated ? sum / 5 : null;
-}
 const formatRating = (v: number | null) => (v === null ? '–' : `${v.toFixed(1)}/5`);
 
 function mapComment(c: Row): Comment {
@@ -829,12 +823,12 @@ export default function EpisodeDetail() {
           .map(([, r]) => rowScores(r)),
         ...(day > 0 ? [scores] : []),
       ])
-    : overall(scores);
+    : overallScore(scores);
   // Ø alle Nutzer: Gesamtratings ALLER anderen Accounts (auch Nicht-Freunde) vom Server plus das eigene (live).
   // Solange es dafür noch keine Zahl gibt (z. B. erster Aufruf ohne Internet), ersatzweise die Bewertungen der Freunde.
   const otherSummary = ratingSummary ?? {
-    sum: others.map((o) => overall(o.scores)).reduce<number>((t, v) => t + (v ?? 0), 0),
-    count: others.filter((o) => overall(o.scores) !== null).length,
+    sum: others.map((o) => overallScore(o.scores)).reduce<number>((t, v) => t + (v ?? 0), 0),
+    count: others.filter((o) => overallScore(o.scores) !== null).length,
   };
   const ratingCount = otherSummary.count + (myOverall !== null ? 1 : 0);
   const avgOverall = ratingCount > 0 ? (otherSummary.sum + (myOverall ?? 0)) / ratingCount : null;

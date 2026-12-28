@@ -2,6 +2,8 @@
 // der Gesamtbewertungen der einzelnen Tage. Wahlweise bewertet man die Folge stattdessen als Ganzes (wie jede
 // andere Folge). Reine Rechenfunktionen ohne Netzwerk.
 
+import { mainAverage, overallScore, type RatingScores } from './rating';
+
 export type DayRow = Record<string, any>;
 export const ADVENT_DAYS = Array.from({ length: 24 }, (_, i) => i + 1);
 
@@ -10,16 +12,7 @@ const num = (v: unknown): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
-type Scores = { atmosphere: number; story: number; character_dynamics: number; replay_value: number; nostalgia: number };
-
-// Gesamtbewertung eines Tages wie überall in der App: Atmosphäre + Story + Charakterdynamik + Wiederhörenswert
-// + Nostalgie, geteilt durch 5. Ohne Punkte: null (Tag zählt nicht mit).
-export function dayOverall(s: Scores): number | null {
-  const rated = s.atmosphere > 0 || s.story > 0 || s.character_dynamics > 0 || s.replay_value > 0 || s.nostalgia !== 0;
-  return rated ? (s.atmosphere + s.story + s.character_dynamics + s.replay_value + s.nostalgia) / 5 : null;
-}
-
-export function rowScores(r: DayRow): Scores {
+export function rowScores(r: DayRow): RatingScores {
   return {
     atmosphere: num(r.atmosphere),
     story: num(r.story),
@@ -30,8 +23,8 @@ export function rowScores(r: DayRow): Scores {
 }
 
 // Mittelwert der Tages-Gesamtbewertungen (Tage ohne Punkte zählen nicht). null, wenn kein Tag bewertet ist.
-export function meanOverall(days: Scores[]): number | null {
-  const values = days.map(dayOverall).filter((v): v is number => v !== null);
+export function meanOverall(days: RatingScores[]): number | null {
+  const values = days.map(overallScore).filter((v): v is number => v !== null);
   return values.length > 0 ? values.reduce((t, v) => t + v, 0) / values.length : null;
 }
 
@@ -52,12 +45,17 @@ function mostFrequent(values: string[]): string {
 }
 
 // Zeile für die normale Tabelle "ratings": jede Kategorie ist der Mittelwert über die bewerteten Tage.
-// Dann ergibt die übliche Formel (Summe der fünf Kategorien / 5) genau den Mittelwert der Tages-Gesamtbewertungen,
-// und Startseite, Statistik und die Ansicht der anderen funktionieren ohne Änderung.
+// Dann ergibt die übliche Formel (overallScore) genau den Mittelwert der Tages-Gesamtbewertungen, und Startseite,
+// Statistik und die Ansicht der anderen funktionieren ohne Änderung. Dafür zählt ein Tag ohne Nostalgie im
+// Nostalgie-Mittelwert neutral, also mit dem Durchschnitt seiner anderen vier Kategorien. Hat kein Tag Nostalgie, bleibt sie leer.
 // whole: die Bewertung als ganze Folge, falls vorhanden. Sie wird in den privaten Notizen mitgeführt (siehe wholeRating).
 export function aggregateAdvent(rows: DayRow[], whole: DayRow | null = null): DayRow {
-  const rated = rows.filter((r) => dayOverall(rowScores(r)) !== null);
+  const rated = rows.filter((r) => overallScore(rowScores(r)) !== null);
   const mean = (key: string) => (rated.length > 0 ? round4(rated.reduce((t, r) => t + num(r[key]), 0) / rated.length) : 0);
+  const days = rated.map(rowScores);
+  const nostalgia = days.some((s) => s.nostalgia !== 0)
+    ? round4(days.reduce((t, s) => t + (s.nostalgia !== 0 ? s.nostalgia : mainAverage(s)), 0) / days.length)
+    : 0;
   const dates = (key: string) => rows.map((r) => (typeof r[key] === 'string' ? (r[key] as string) : '')).filter(Boolean).sort();
   const first = dates('first_heard_on');
   const last = dates('last_heard_on');
@@ -66,7 +64,7 @@ export function aggregateAdvent(rows: DayRow[], whole: DayRow | null = null): Da
     story: mean('story'),
     character_dynamics: mean('character_dynamics'),
     replay_value: mean('replay_value'),
-    nostalgia: mean('nostalgia'),
+    nostalgia,
     scariness: mean('scariness'),
     favorite_character: mostFrequent(rows.map((r) => String(r.favorite_character ?? '').trim())),
     most_hated_character: mostFrequent(rows.map((r) => String(r.most_hated_character ?? '').trim())),

@@ -3,6 +3,7 @@
 
 import { ADVENT_DAYS, activeMode } from '@/lib/advent';
 import type { Row } from '@/lib/offline';
+import { overallScore } from '@/lib/rating';
 
 export type Play = {
   id: string;
@@ -67,9 +68,15 @@ export function buildPlays(episodes: Row[], ratings: Record<string, Row>): Play[
   });
 }
 
-// Gesamtwertung: Atmosphäre + Wiederhörenswert + Story + Charakterdynamik + Nostalgie, geteilt durch 5.
+// Gesamtwertung, Formel siehe rating.ts. Ohne Punkte 0.
 export const overallRating = (p: Play): number =>
-  (p.atmosphere + p.replay + p.story + p.characterDynamics + p.nostalgia) / 5;
+  overallScore({
+    atmosphere: p.atmosphere,
+    story: p.story,
+    character_dynamics: p.characterDynamics,
+    replay_value: p.replay,
+    nostalgia: p.nostalgia,
+  }) ?? 0;
 
 // Autoren-Rating: ohne Nostalgie, geteilt durch 20.
 export const authorsRating = (p: Play): number =>
