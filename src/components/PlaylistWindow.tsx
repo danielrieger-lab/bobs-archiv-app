@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { NewPhoneMessage } from '@/components/NewPhoneMessage';
+import { PlaylistFill } from '@/components/PlaylistFill';
 import { PlaylistForm } from '@/components/PlaylistForm';
 import { PlaylistCover, PlaylistEpisodes } from '@/components/PlaylistParts';
 import { Text } from '@/components/Themed';
@@ -26,7 +27,7 @@ const SIDE = 12;
 const PADDING = 16;
 const MAX_WIDTH = 560;
 
-// Fenster "Playlists": Übersicht im Raster, neue Playlist anlegen, eine Playlist ansehen, ändern, verschicken und löschen.
+// Fenster "Playlists": Übersicht im Raster, neue Playlist anlegen, eine Playlist ansehen, befüllen, ändern, verschicken und löschen.
 // Playlists von Freunden lassen sich nur ansehen und aus der Übersicht nehmen.
 export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClose: () => void }) {
   const router = useRouter();
@@ -35,6 +36,7 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [filling, setFilling] = useState(false);
   const [openId, setOpenId] = useState('');
   const [sending, setSending] = useState(false);
   const [sentTo, setSentTo] = useState('');
@@ -67,9 +69,14 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
     setSentTo('');
     setError('');
   };
+  const doneFilling = () => {
+    setFilling(false);
+    void load();
+  };
   const back = () => {
     if (creating) setCreating(false);
     else if (editing) setEditing(false);
+    else if (filling) doneFilling();
     else if (open) toList();
     else onClose();
   };
@@ -112,15 +119,21 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
   return (
     <Modal visible transparent animationType="fade" onRequestClose={back}>
       <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, open && filling && styles.sheetFull]}>
+          {open && filling ? (
+            <PlaylistFill playlist={open} onDone={doneFilling} />
+          ) : (
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             {creating ? (
               <>
                 <Text style={styles.title}>Neue Playlist</Text>
                 <PlaylistForm
-                  onSaved={() => {
+                  onSaved={async (id) => {
+                    // Gleich weiter zum Befüllen der neuen Playlist.
+                    await load();
+                    setOpenId(id);
+                    setFilling(true);
                     setCreating(false);
-                    void load();
                   }}
                   onCancel={() => setCreating(false)}
                 />
@@ -162,9 +175,22 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
                 </View>
                 {sentTo ? <Text style={styles.success}>Deine Playlist an {sentTo} ist raus.</Text> : null}
                 {error ? <Text style={styles.error}>{error}</Text> : null}
-                {!open.mine ? null : open.episodes.length > 0 ? (
+                {open.mine ? (
                   <Pressable
                     style={styles.button}
+                    onPress={() => {
+                      setSentTo('');
+                      setError('');
+                      setFilling(true);
+                    }}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.buttonText}>Folgen hinzufügen</Text>
+                  </Pressable>
+                ) : null}
+                {open.mine && open.episodes.length > 0 ? (
+                  <Pressable
+                    style={[styles.button, styles.secondary]}
                     onPress={() => {
                       setSentTo('');
                       setSending(true);
@@ -173,9 +199,7 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
                   >
                     <Text style={styles.buttonText}>Per Telefonlawine verschicken</Text>
                   </Pressable>
-                ) : (
-                  <Text style={styles.muted}>Noch leer. Öffne eine Folge und tippe neben dem Titelbild auf die Akte, um sie hinzuzufügen.</Text>
-                )}
+                ) : null}
                 <PlaylistEpisodes
                   episodes={open.episodes}
                   onOpen={(id) => {
@@ -234,6 +258,7 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
               </>
             )}
           </ScrollView>
+          )}
         </View>
       </KeyboardAvoidingView>
       {/* Liegt innerhalb des ersten Fensters, weil iOS zwei Fenster nur verschachtelt gleichzeitig zeigt. */}
@@ -255,9 +280,11 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center', paddingHorizontal: SIDE, paddingVertical: 16 },
   sheet: { width: '100%', maxWidth: MAX_WIDTH, maxHeight: '88%', backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border },
+  sheetFull: { height: '88%' },
   content: { padding: PADDING, gap: 12 },
   title: { fontSize: 20, fontWeight: '800', textAlign: 'center' },
-  button: { backgroundColor: colors.accent, borderRadius: 10, paddingVertical: 13, alignItems: 'center' },
+  button: { backgroundColor: colors.accent, borderWidth: 1, borderColor: colors.accent, borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
+  secondary: { backgroundColor: colors.surfaceAlt, borderColor: colors.borderStrong },
   buttonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP, rowGap: 14 },
   pressed: { opacity: 0.6 },

@@ -18,7 +18,7 @@ export function PlaylistForm({
 }: {
   playlist?: Playlist;
   episodeId?: string;
-  onSaved: () => void;
+  onSaved: (id: string) => void;
   onCancel: () => void;
 }) {
   const [title, setTitle] = useState(playlist?.title ?? '');
@@ -52,7 +52,7 @@ export function PlaylistForm({
       : await createPlaylist(title, base64, episodeId);
     setSaving(false);
     if (res.error) setError(res.error);
-    else onSaved();
+    else onSaved(res.id);
   };
 
   return (
