@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Text, TextInput } from '@/components/Themed';
 import { colors, FLOATING_BAR_CLEARANCE } from '@/lib/theme';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { AddToPlaylist } from '@/components/AddToPlaylist';
@@ -13,7 +14,6 @@ import { DropdownScrollView } from '@/components/CharacterInput';
 import {
   activeMode,
   ADVENT_DAYS,
-  aggregateAdvent,
   byDay,
   meanOverall,
   rowScores,
@@ -21,9 +21,10 @@ import {
   type AdventMode,
   type DayRow,
 } from '@/lib/advent';
+import { Autosaver, type Saved, type SaveState } from '@/lib/autosave';
 import { coverUrl } from '@/lib/covers';
+import { toIsoDate, todayIso } from '@/lib/dates';
 import {
-  cacheSavedRating,
   fetchComments,
   expireEpisodes,
   fetchEpisodes,
@@ -34,7 +35,6 @@ import {
   getCurrentUserId,
   isNetworkError,
   pendingEpisodeIds,
-  queueRating,
   readComments,
   readEpisodesCache,
   readMyRatings,
@@ -45,6 +45,7 @@ import {
   type Row,
 } from '@/lib/offline';
 import { overallScore } from '@/lib/rating';
+import { activateDays, activateWhole, applyPatch, deleteRating, type Patch } from '@/lib/ratingSave';
 import { supabase } from '@/lib/supabase';
 
 // Skala 0-5 (0 = noch nicht bewertet). Die Skalen für Nostalgie und Gruselfaktor
@@ -57,6 +58,14 @@ const SCORES = [
   { key: 'nostalgia', label: 'Nostalgie', noteKey: 'nostalgie' },
   { key: 'scariness', label: 'Gruselfaktor', noteKey: 'gruselfaktor' },
 ] as const;
+
+// Der Titel oben zeigt, ob die Eingaben gespeichert sind.
+const SAVE_TITLE: Record<SaveState, string> = {
+  idle: 'Bewertung',
+  saving: 'Speichert …',
+  saved: 'Gespeichert ✓',
+  error: 'Nicht gespeichert',
+};
 
 type ScoreKey = (typeof SCORES)[number]['key'];
 type Scores = Record<ScoreKey, number>;
@@ -72,17 +81,6 @@ const EMPTY_SCORES: Scores = {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-// Datum als "JJJJ-MM-TT" in LOKALER Zeit (toISOString würde in UTC umrechnen und den Tag verschieben).
-function toIsoDate(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-function todayIso(): string {
-  return toIsoDate(new Date());
-}
-function nowHHMM(): string {
-  const d = new Date();
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 function fromIsoDate(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, (m || 1) - 1, d || 1);
@@ -248,10 +246,12 @@ export default function EpisodeDetail() {
   const [releaseDate, setReleaseDate] = useState('');
   const [durationMs, setDurationMs] = useState(0);
   const [castList, setCastList] = useState<Array<{ role: string; speaker: string; pseudonym: string }>>([]);
-  const [isAdvent, setIsAdvent] = useState(false);
+  const [adventFlag, setIsAdvent] = useState(false);
   const [adventRows, setAdventRows] = useState<Record<number, DayRow>>({});
   const [day, setDay] = useState(0); // 0 = noch kein Tag gewählt
   const [mine, setMine] = useState<Row | null>(null); // eigene Zeile aus "ratings" (die Fassung, die zählt)
+  // Steht in "ratings" der Mittelwert der Tage, ist es sicher ein Adventskalender, auch wenn das Kennzeichen noch lädt.
+  const isAdvent = adventFlag || activeMode(mine) === 'days';
   const [chosenMode, setChosenMode] = useState<AdventMode | null>(null); // Auswahl auf dieser Seite
   const [switching, setSwitching] = useState(false);
   // Sobald ein Tag oder eine Bewertungsart gewählt ist, darf ein später Ladevorgang das Formular nicht überschreiben.
@@ -269,9 +269,6 @@ export default function EpisodeDetail() {
   const [playCount, setPlayCount] = useState(0);
   const [firstHeard, setFirstHeard] = useState('');
   const [lastHeard, setLastHeard] = useState('');
-  const [ratedOn, setRatedOn] = useState('');
-  const [ratedTime, setRatedTime] = useState('');
-  const [hasRating, setHasRating] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [userId, setUserId] = useState('');
   const [others, setOthers] = useState<OtherRating[]>([]);
@@ -280,7 +277,24 @@ export default function EpisodeDetail() {
   const [newComment, setNewComment] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const [saveMessage, setSaveMessage] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [heldMarks, setHeldMarks] = useState<Patch | null>(null); // Charaktere, bevor eine Bewertungsart gewählt ist
+  // Jede Eingabe wird automatisch gespeichert, einen Speichern-Knopf gibt es nicht.
+  const [saver] = useState(
+    () =>
+      new Autosaver(
+        (state, message) => {
+          setSaveState(state);
+          setSaveMessage(message);
+        },
+        (saved: Saved) => {
+          if (saved.row) setMine(saved.row);
+          if (saved.days) setAdventRows(saved.days);
+        },
+      ),
+  );
   const [posting, setPosting] = useState(false);
   const [offlineNote, setOfflineNote] = useState(false);
   const [pendingHere, setPendingHere] = useState(false);
@@ -304,10 +318,7 @@ export default function EpisodeDetail() {
     setPlayCount(Number(r.play_count) || 0);
     setFirstHeard(r.first_heard_on ?? '');
     setLastHeard(r.last_heard_on ?? '');
-    setRatedOn(r.rated_on ?? '');
-    setRatedTime(r.rated_time ? shortTime(r.rated_time as string) : '');
     setNotes(notesFrom(r.notes));
-    setHasRating(true);
   }, []);
 
   const reloadComments = useCallback(async () => {
@@ -397,8 +408,12 @@ export default function EpisodeDetail() {
         setLoadError('');
       }
       if (!mine.error) {
-        setMine(mine.data);
-        if (!formTaken.current) applyMine(mine.data);
+        // Schon gemachte Eingaben gehen den geladenen Daten vor.
+        const edits = saver.edits({ uid, id, day: 0 });
+        const data = mine.data;
+        if (!edits) setMine(data);
+        else if (data && activeMode(data) === 'whole') setMine(applyPatch(data, edits));
+        if (!formTaken.current && data) applyMine(edits ? applyPatch(data, edits) : data);
       }
       if (theirs.data) setOthers(theirs.data.map(mapOtherRating));
       if (cmts.data) setComments(cmts.data.map(mapComment));
@@ -410,7 +425,22 @@ export default function EpisodeDetail() {
       active = false;
       unsubscribe?.();
     };
-  }, [id, applyMine]);
+  }, [id, applyMine, saver]);
+
+  // Offene Eingaben sofort speichern, wenn die Seite verlassen wird, die App in den Hintergrund geht oder das Internet zurückkommt.
+  useEffect(() => {
+    const appState = AppState.addEventListener('change', () => void saver.flush());
+    const net = NetInfo.addEventListener((s) => {
+      if (s.isConnected) void saver.flush();
+    });
+    return () => {
+      appState.remove();
+      net();
+      void saver.flush().then((ok) => {
+        if (!ok) Alert.alert('Nicht gespeichert', 'Deine letzten Eingaben konnten nicht gespeichert werden. Bewertungen einzelner Adventskalender-Tage brauchen eine Internetverbindung.');
+      });
+    };
+  }, [saver]);
 
   // Zusatzangaben der Folge, die nicht im Katalog-Zwischenspeicher stehen: Erscheinungsdatum und Adventskalender-Kennzeichen.
   useEffect(() => {
@@ -489,14 +519,13 @@ export default function EpisodeDetail() {
     setPlayCount(0);
     setFirstHeard('');
     setLastHeard('');
-    setRatedOn('');
-    setRatedTime('');
     setNotes({});
   };
 
   // Tag wählen: Bewertung dieses Tages in das Formular laden (oder leeres Formular).
   const selectDay = (n: number) => {
     formTaken.current = true;
+    void saver.flush(); // Eingaben des bisherigen Tages
     setDay(n);
     const row = adventRows[n];
     if (row) applyMine(row);
@@ -508,69 +537,44 @@ export default function EpisodeDetail() {
     chosenMode ?? activeMode(mine) ?? (Object.keys(adventRows).length > 0 ? 'days' : null);
   const byDays = isAdvent && adventMode !== 'whole';
 
-  // Holt alle Tagesbewertungen vom Server und macht ihren Mittelwert zur Bewertung, die zählt. Eine Bewertung als
-  // ganze Folge bleibt dabei erhalten. Ohne bewertete Tage passiert nichts (false).
-  const activateDays = async (rated?: { on: string; time: string }): Promise<boolean> => {
-    if (!id) return false;
-    const all = await supabase.from('advent_ratings').select('*').eq('user_id', userId).eq('episode_id', id);
-    if (all.error) throw new Error(all.error.message);
-    const rows = (all.data ?? []) as DayRow[];
-    const map = byDay(rows);
-    setAdventRows(map);
-    AsyncStorage.setItem(`cache:advent:${userId}:${id}`, JSON.stringify(map)).catch(() => {});
-    if (rows.length === 0) return false;
-
-    const current = await fetchMyRating(userId, id);
-    if (current.error) throw new Error(current.error);
-    const aggregate: Row = { user_id: userId, episode_id: id, ...aggregateAdvent(rows, wholeRating(current.data)) };
-    if (!current.data) {
-      aggregate.rated_on = rated?.on ?? todayIso();
-      aggregate.rated_time = rated?.time ?? nowHHMM();
+  // Eingabe übernehmen: wird kurz darauf automatisch gespeichert (für den gewählten Tag oder die ganze Folge).
+  const edit = (patch: Patch) => {
+    if (!id || !userId) return;
+    if (byDays && day > 0) {
+      saver.edit({ uid: userId, id, day }, patch);
+      setAdventRows((rows) => ({ ...rows, [day]: applyPatch(rows[day], patch) }));
+    } else if (!byDays) {
+      saver.edit({ uid: userId, id, day: 0 }, patch);
     }
-    const total = await supabase.from('ratings').upsert(aggregate, { onConflict: 'user_id,episode_id' });
-    if (total.error) throw new Error(total.error.message);
-    await cacheSavedRating(userId, id, aggregate);
-    setMine({ ...(current.data ?? {}), ...aggregate });
-    setHasRating(true);
-    return true;
   };
 
-  // Macht eine vorhandene Bewertung als ganze Folge wieder zu der, die zählt (offline später übertragen).
-  const activateWhole = async (whole: DayRow) => {
-    if (!id) return;
-    const payload: Row = { user_id: userId, episode_id: id, ...whole };
-    let errorMessage = '';
-    try {
-      const res = await supabase.from('ratings').upsert(payload, { onConflict: 'user_id,episode_id' });
-      errorMessage = res.error ? res.error.message : '';
-    } catch (e) {
-      errorMessage = String(e);
-    }
-    if (errorMessage && !isNetworkError(errorMessage)) throw new Error(errorMessage);
-    if (errorMessage) await queueRating(userId, id, payload);
-    else await cacheSavedRating(userId, id, payload);
-    setMine(payload);
-  };
-
-  // Bewertungsart wählen. Gibt es für sie schon eine Bewertung, zählt diese sofort, sonst erst nach dem Speichern.
+  // Bewertungsart wählen. Gibt es für sie schon eine Bewertung, zählt diese sofort, sonst ab der ersten Eingabe.
   const chooseMode = async (next: AdventMode) => {
-    if (switching || saving || next === adventMode) return;
+    if (!id || switching || next === adventMode) return;
     const first = adventMode === null;
-    const whole = wholeRating(mine);
     formTaken.current = true;
     setSwitching(true);
     try {
+      if (!(await saver.flush())) throw new Error('Deine letzten Eingaben sind noch nicht gespeichert. Bitte versuche es gleich noch einmal.');
+      const row = (await readMyRatings(userId))[id] ?? mine;
+      const whole = wholeRating(row);
       if (next === 'days') {
         // Ohne bekannte Tage genügt die Anzeige, dann geht die Auswahl auch offline.
-        if (Object.keys(adventRows).length > 0) await activateDays();
-      } else if (whole && activeMode(mine) !== 'whole') {
-        await activateWhole(whole);
+        if (Object.keys(adventRows).length > 0) {
+          const res = await activateDays(userId, id);
+          setAdventRows(res.days);
+          if (res.row) setMine(res.row);
+        }
+      } else if (whole && activeMode(row) !== 'whole') {
+        setMine(await activateWhole(userId, id, whole));
       }
       setChosenMode(next);
       setDay(0);
       // Bei der allerersten Auswahl bleiben schon markierte Charaktere im Formular.
       if (!first) resetForm();
-      if (next === 'whole' && whole) applyMine(whole);
+      if (next === 'whole' && whole) applyMine(heldMarks ? applyPatch(whole, heldMarks) : whole);
+      if (next === 'whole' && heldMarks) saver.edit({ uid: userId, id, day: 0 }, heldMarks);
+      setHeldMarks(null);
     } catch (e) {
       const message = String(e instanceof Error ? e.message : e);
       Alert.alert(
@@ -581,126 +585,9 @@ export default function EpisodeDetail() {
     setSwitching(false);
   };
 
-  // Speichert die Bewertung des gewählten Tages und aktualisiert danach die Gesamtbewertung der Folge
-  // (Mittelwert der bewerteten Tage) in der normalen Bewertungstabelle. Braucht eine Internetverbindung.
-  const saveAdvent = async () => {
-    if (!id || day < 1) return;
-    setSaving(true);
-    const existingDay = adventRows[day];
-    const payload: Row = {
-      user_id: userId,
-      episode_id: id,
-      day,
-      ...scores,
-      favorite_character: favorite.trim(),
-      most_hated_character: mostHated.trim(),
-      description: description.trim(),
-      is_classic: isClassic,
-      heard_in_bobcast: bobcast,
-      play_count: playCount,
-      first_heard_on: firstHeard || null,
-      last_heard_on: lastHeard || null,
-      notes: Object.fromEntries(
-        SCORES.map(({ noteKey }) => [noteKey, (notes[noteKey] ?? '').trim()] as const).filter(([, text]) => text !== ''),
-      ),
-    };
-    if (!existingDay) {
-      payload.rated_on = firstHeard || todayIso();
-      payload.rated_time = nowHHMM();
-    }
-    try {
-      const saved = await supabase.from('advent_ratings').upsert(payload, { onConflict: 'user_id,episode_id,day' });
-      if (saved.error) throw new Error(saved.error.message);
-
-      await activateDays(existingDay ? undefined : { on: payload.rated_on as string, time: payload.rated_time as string });
-      setChosenMode('days');
-      setRatedOn(existingDay ? ratedOn : (payload.rated_on as string));
-      setRatedTime(existingDay ? ratedTime : (payload.rated_time as string));
-      Alert.alert('Gespeichert', `Tag ${day} ist gespeichert. Du kannst jetzt einen weiteren Tag wählen.`);
-    } catch (e) {
-      const message = String(e instanceof Error ? e.message : e);
-      Alert.alert(
-        'Speichern fehlgeschlagen',
-        isNetworkError(message)
-          ? 'Adventskalender-Bewertungen brauchen eine Internetverbindung. Bitte versuche es online erneut.'
-          : message,
-      );
-    }
-    setSaving(false);
-  };
-
-  const save = async () => {
-    if (!id) return;
-    setSaving(true);
-    const payload: Row = {
-      user_id: userId,
-      episode_id: id,
-      ...scores,
-      favorite_character: favorite.trim(),
-      most_hated_character: mostHated.trim(),
-      description: description.trim(),
-      is_classic: isClassic,
-      heard_in_bobcast: bobcast,
-      play_count: playCount,
-      first_heard_on: firstHeard || null,
-      last_heard_on: lastHeard || null,
-      notes: Object.fromEntries(
-        SCORES.map(({ noteKey }) => [noteKey, (notes[noteKey] ?? '').trim()] as const).filter(([, text]) => text !== ''),
-      ),
-    };
-    // Nur bei einer NEUEN Bewertung: Zeitpunkt festhalten.
-    // Datum = "zuerst gehört am", falls gesetzt, sonst heute; Uhrzeit = jetzt (Stunden:Minuten).
-    // Im Adventskalender zählt dafür nur eine frühere Bewertung als ganze Folge, nicht die der Tage.
-    const isNew = isAdvent ? wholeRating(mine) === null : !hasRating;
-    if (isNew) {
-      payload.rated_on = firstHeard || todayIso();
-      payload.rated_time = nowHHMM();
-    }
-
-    let errorMessage = '';
-    try {
-      const res = await supabase.from('ratings').upsert(payload, { onConflict: 'user_id,episode_id' });
-      errorMessage = res.error ? res.error.message : '';
-    } catch (e) {
-      errorMessage = String(e);
-    }
-
-    // Echter Fehler der Datenbank (nicht nur fehlendes Internet): nichts zwischenspeichern.
-    if (errorMessage && !isNetworkError(errorMessage)) {
-      setSaving(false);
-      Alert.alert('Speichern fehlgeschlagen', errorMessage);
-      return;
-    }
-
-    const offlineSave = errorMessage !== '';
-    try {
-      if (offlineSave) await queueRating(userId, id, payload); // später übertragen
-      else await cacheSavedRating(userId, id, payload); // Zwischenspeicher aktualisieren
-    } catch {
-      setSaving(false);
-      Alert.alert('Speichern fehlgeschlagen', 'Die Bewertung konnte nicht auf dem Gerät gesichert werden.');
-      return;
-    }
-    setSaving(false);
-
-    if (offlineSave) {
-      Alert.alert(
-        'Offline gespeichert',
-        'Die Bewertung liegt auf deinem Gerät und wird übertragen, sobald du wieder online bist.',
-        [{ text: 'OK', onPress: () => router.back() }],
-      );
-    } else {
-      router.back();
-    }
-  };
-
-  // Markierungen werden sofort gespeichert, wenn die angezeigte Bewertung schon gespeichert ist (nie bei einzelnen Tagen).
-  const savedDirectly = isAdvent ? adventMode === 'whole' && activeMode(mine) === 'whole' : hasRating;
-
   // Rolle als Most loved / Most hated markieren oder die Markierung wieder entfernen (kind 'none'). Eine Rolle kann nicht beides sein.
-  // Gibt es schon eine Bewertung, wird nur diese Angabe sofort gespeichert (offline später übertragen).
-  // Sonst (und bei den Tagen im Adventskalender) landet sie im Formular und wird mit "Speichern" übernommen.
-  const markCharacter = async (name: string, kind: 'loved' | 'hated' | 'none') => {
+  // Im Adventskalender ohne gewählte Bewertungsart bleibt die Markierung erst einmal nur im Formular.
+  const markCharacter = (name: string, kind: 'loved' | 'hated' | 'none') => {
     setMarkTarget(null);
     const same = (a: string) => a.trim().toLowerCase() === name.toLowerCase();
     let nextFavorite = favorite;
@@ -717,34 +604,45 @@ export default function EpisodeDetail() {
     }
     setFavorite(nextFavorite);
     setMostHated(nextHated);
-    if (!id || !savedDirectly) return;
+    const marks = { favorite_character: nextFavorite, most_hated_character: nextHated };
+    if (isAdvent && adventMode === null) setHeldMarks(marks);
+    else edit(marks);
+  };
 
-    const changes: Row = { favorite_character: nextFavorite, most_hated_character: nextHated };
-    setMine((current) => (current ? { ...current, ...changes } : current));
+  // Löscht die angezeigte Bewertung (die der ganzen Folge oder die des gewählten Tages) nach einer Rückfrage.
+  const removeRating = async () => {
+    if (!id || !userId || deleting) return;
+    const target = { uid: userId, id, day: byDays ? day : 0 };
+    setDeleting(true);
     try {
-      // Liegt schon eine nicht übertragene Änderung vor, wird diese ergänzt, damit nichts verloren geht.
-      if ((await pendingEpisodeIds(userId)).has(id)) {
-        await queueRating(userId, id, changes);
-        void flushOutbox(userId);
-        return;
-      }
-      const res = await supabase.from('ratings').update(changes).eq('user_id', userId).eq('episode_id', id);
-      if (!res.error) {
-        await cacheSavedRating(userId, id, changes);
-        return;
-      }
-      if (!isNetworkError(res.error.message)) throw new Error(res.error.message);
-      const saved = (await readMyRatings(userId))[id] ?? {};
-      await queueRating(userId, id, { ...saved, user_id: userId, episode_id: id, ...changes });
+      await saver.discard(target);
+      const left = await deleteRating(userId, id, target.day, isAdvent);
+      formTaken.current = true;
+      setMine(left.row);
+      setAdventRows(left.days);
+      resetForm();
     } catch (e) {
       const message = String(e instanceof Error ? e.message : e);
-      if (isNetworkError(message)) {
-        const saved = (await readMyRatings(userId))[id] ?? {};
-        await queueRating(userId, id, { ...saved, user_id: userId, episode_id: id, ...changes }).catch(() => {});
-      } else {
-        Alert.alert('Speichern fehlgeschlagen', message);
-      }
+      Alert.alert('Löschen fehlgeschlagen', isNetworkError(message) ? 'Zum Löschen brauchst du eine Internetverbindung.' : message);
     }
+    setDeleting(false);
+  };
+  const confirmRemove = () =>
+    Alert.alert(
+      byDays ? `Bewertung von Tag ${day} löschen?` : 'Bewertung löschen?',
+      'Sterne, Notizen, Wiedergaben, Hördaten und markierte Charaktere werden endgültig gelöscht. Kommentare bleiben erhalten.',
+      [
+        { text: 'Abbrechen', style: 'cancel' },
+        { text: 'Löschen', style: 'destructive', onPress: () => void removeRating() },
+      ],
+    );
+
+  const changePlayCount = (step: 1 | -1) => {
+    const next = Math.max(0, playCount + step);
+    if (next === playCount) return;
+    setPlayCount(next);
+    if (step === 1) setLastHeard(todayIso()); // erneutes Hören: zuletzt gehört = heute
+    edit(step === 1 ? { play_count: next, last_heard_on: todayIso() } : { play_count: next });
   };
 
   const postComment = async () => {
@@ -822,6 +720,23 @@ export default function EpisodeDetail() {
     if (name && mostHated.trim().toLowerCase() === name) return 'hated';
     return null;
   };
+  // Zeitpunkt der angezeigten Bewertung
+  const shownRow = byDays ? adventRows[day] : wholeRating(mine);
+  const ratedOn = (shownRow?.rated_on as string | undefined) ?? '';
+  const ratedTime = shownRow?.rated_time ? shortTime(shownRow.rated_time as string) : '';
+  const saveError =
+    saveState === 'error' ? (
+      <View style={styles.saveError}>
+        <Text style={styles.errorText}>
+          {isNetworkError(saveMessage)
+            ? 'Noch nicht gespeichert: Bewertungen einzelner Tage brauchen eine Internetverbindung.'
+            : `Noch nicht gespeichert: ${saveMessage}`}
+        </Text>
+        <Pressable onPress={() => void saver.flush()} hitSlop={8} accessibilityRole="button">
+          <Text style={styles.link}>Erneut versuchen</Text>
+        </Pressable>
+      </View>
+    ) : null;
   const targetMark = markTarget ? markOf(markTarget) : null;
 
   if (loading) {
@@ -845,7 +760,7 @@ export default function EpisodeDetail() {
 
   return (
     <View style={styles.screen}>
-    <Stack.Screen options={{ title: 'Bewertung' }} />
+    <Stack.Screen options={{ title: SAVE_TITLE[saveState] }} />
     {/* Kopf (Cover, Ratings) scrollt mit nach oben weg, die Reiter bleiben oben stehen. */}
     <DropdownScrollView
       style={styles.scroll}
@@ -908,6 +823,7 @@ export default function EpisodeDetail() {
         </Text>
       ) : null}
       {loadError ? <Text style={styles.errorText}>{loadError}</Text> : null}
+      {saveError}
 
       {section === 0 ? (
         <>
@@ -926,9 +842,9 @@ export default function EpisodeDetail() {
                 key={mode}
                 style={[styles.tabButton, adventMode === mode && styles.tabButtonActive]}
                 onPress={() => chooseMode(mode)}
-                disabled={switching || saving}
+                disabled={switching}
                 accessibilityRole="radio"
-                accessibilityState={{ checked: adventMode === mode, disabled: switching || saving }}
+                accessibilityState={{ checked: adventMode === mode, disabled: switching }}
               >
                 <Text style={[styles.tabText, adventMode === mode && styles.tabTextActive]}>{label}</Text>
               </Pressable>
@@ -938,8 +854,8 @@ export default function EpisodeDetail() {
           {adventMode && activeMode(mine) && activeMode(mine) !== adventMode ? (
             <Text style={styles.muted}>
               {adventMode === 'whole'
-                ? 'Bis du speicherst, zählt weiter der Mittelwert deiner Tage.'
-                : 'Bis du einen Tag speicherst, zählt weiter deine Bewertung der ganzen Folge.'}
+                ? 'Bis du hier etwas eingibst, zählt weiter der Mittelwert deiner Tage.'
+                : 'Bis du einen Tag bewertest, zählt weiter deine Bewertung der ganzen Folge.'}
             </Text>
           ) : null}
         </>
@@ -983,30 +899,33 @@ export default function EpisodeDetail() {
 
       <Text style={styles.label}>Wiedergaben</Text>
       <View style={styles.stepper}>
-        <Pressable style={styles.stepButton} onPress={() => setPlayCount((n) => Math.max(0, n - 1))}>
+        <Pressable style={styles.stepButton} onPress={() => changePlayCount(-1)}>
           <Text style={styles.stepText}>−</Text>
         </Pressable>
         <Text style={styles.stepValue}>{playCount}</Text>
-        <Pressable style={styles.stepButton} onPress={() => {
-            setPlayCount((n) => n + 1);
-            setLastHeard(todayIso()); // erneutes Hören: zuletzt gehört = heute
-          }}>
+        <Pressable style={styles.stepButton} onPress={() => changePlayCount(1)}>
           <Text style={styles.stepText}>+</Text>
         </Pressable>
       </View>
 
-      <DateField label="Zuerst gehört am" value={firstHeard} onChange={setFirstHeard} />
-      <DateField label="Zuletzt gehört am" value={lastHeard} onChange={setLastHeard} />
+      <DateField label="Zuerst gehört am" value={firstHeard} onChange={(v) => {
+          setFirstHeard(v);
+          edit({ first_heard_on: v || null });
+        }} />
+      <DateField label="Zuletzt gehört am" value={lastHeard} onChange={(v) => {
+          setLastHeard(v);
+          edit({ last_heard_on: v || null });
+        }} />
       <Text style={styles.muted}>Mit „+“ bei den Wiedergaben wird „zuletzt gehört“ automatisch auf heute gesetzt.</Text>
 
       {SCORES.map(({ key, label, noteKey }) => (
         <View key={key} style={styles.scoreBlock}>
           <Text style={styles.label}>{label}</Text>
-          <RatingStars category={key} value={scores[key]} label={label} onChange={(next) => setScores((s) => ({ ...s, [key]: next }))} />
+          <RatingStars category={key} value={scores[key]} label={label} onChange={(next) => { setScores((s) => ({ ...s, [key]: next })); edit({ [key]: next }); }} />
           <TextInput
             style={[styles.input, styles.noteInput]}
             value={notes[noteKey] ?? ''}
-            onChangeText={(text) => setNotes((current) => ({ ...current, [noteKey]: text }))}
+            onChangeText={(text) => { setNotes((current) => ({ ...current, [noteKey]: text })); edit({ notes: { [noteKey]: text } }); }}
             placeholder="Notiz …"
             multiline
           />
@@ -1017,16 +936,30 @@ export default function EpisodeDetail() {
       <TextInput
         style={[styles.input, { minHeight: 100, textAlignVertical: 'top' }]}
         value={description}
-        onChangeText={setDescription}
+        onChangeText={(text) => { setDescription(text); edit({ description: text }); }}
         multiline
       />
 
-      <IconToggle kind="bobcast" value={bobcast} onChange={setBobcast} label="Bobcast gehört" />
-      <IconToggle kind="classic" value={isClassic} onChange={setIsClassic} label="Klassiker" />
+      <IconToggle kind="bobcast" value={bobcast} onChange={(v) => {
+          setBobcast(v);
+          edit({ heard_in_bobcast: v });
+        }} label="Bobcast gehört" />
+      <IconToggle kind="classic" value={isClassic} onChange={(v) => {
+          setIsClassic(v);
+          edit({ is_classic: v });
+        }} label="Klassiker" />
 
-      <Pressable style={styles.button} onPress={byDays ? saveAdvent : save} disabled={saving || switching}>
-        {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Speichern</Text>}
-      </Pressable>
+      <Text style={[styles.muted, styles.center]}>Deine Eingaben werden automatisch gespeichert.</Text>
+      {saveError}
+      {shownRow ? (
+        <Pressable style={[styles.button, styles.deleteButton]} onPress={confirmRemove} disabled={deleting || switching} accessibilityRole="button">
+          {deleting ? (
+            <ActivityIndicator color={colors.danger} />
+          ) : (
+            <Text style={[styles.buttonText, styles.deleteButtonText]}>{byDays ? `Bewertung von Tag ${day} löschen` : 'Bewertung löschen'}</Text>
+          )}
+        </Pressable>
+      ) : null}
 
         </>
       ) : null}
@@ -1179,9 +1112,11 @@ export default function EpisodeDetail() {
               </Text>
             </Pressable>
           ) : null}
-          {!savedDirectly ? (
+          {isAdvent && adventMode !== 'whole' ? (
             <Text style={styles.modalNote}>
-              {isAdvent && adventMode === 'days' ? 'Gilt für den gewählten Tag. ' : ''}Wird mit deiner Bewertung gespeichert (Reiter „Bewertung“ → Speichern).
+              {adventMode === 'days' && day > 0
+                ? `Gilt für Tag ${day}.`
+                : 'Wähle zuerst im Reiter „Bewertung“ aus, was du bewertest, sonst wird die Markierung nicht gespeichert.'}
             </Text>
           ) : null}
           <Pressable onPress={() => setMarkTarget(null)}>
@@ -1263,8 +1198,12 @@ const styles = StyleSheet.create({
   chip: { backgroundColor: colors.accentSoft, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
   chipText: { fontSize: 13, color: colors.accentText },
   commentHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  deleteButton: { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.danger },
+  deleteButtonText: { color: colors.danger },
   deleteLink: { color: colors.danger, fontSize: 13, marginTop: 2 },
   errorScreen: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, gap: 12, backgroundColor: colors.background },
   errorText: { color: colors.danger, fontSize: 15, textAlign: 'center' },
+  center: { textAlign: 'center', marginTop: 12 },
+  saveError: { gap: 6, alignItems: 'center' },
   link: { color: colors.accentText, fontSize: 16, fontWeight: '600' },
 });

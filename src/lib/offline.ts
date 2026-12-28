@@ -344,6 +344,18 @@ export async function cacheSavedRating(uid: string, episodeId: string, payload: 
   notify();
 }
 
+// Nach dem Löschen auf dem Server: Kopie und offene Änderungen dieser Folge vergessen.
+export async function forgetRating(uid: string, episodeId: string): Promise<void> {
+  await writeJson(
+    keyOutbox(uid),
+    (await readOutbox(uid)).filter((i) => i.episodeId !== episodeId),
+  );
+  const map = await readMyRatings(uid);
+  delete map[episodeId];
+  await writeJson(keyRatings(uid), map);
+  notify();
+}
+
 let flushing: Promise<number> | null = null;
 
 // Lädt alle wartenden Bewertungen hoch. Gibt die Zahl der übertragenen Einträge zurück.
