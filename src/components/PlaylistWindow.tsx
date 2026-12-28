@@ -1,0 +1,229 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { NewPhoneMessage } from '@/components/NewPhoneMessage';
+import { PlaylistForm } from '@/components/PlaylistForm';
+import { PlaylistCover, PlaylistEpisodes } from '@/components/PlaylistParts';
+import { Text } from '@/components/Themed';
+import type { Friend } from '@/lib/friends';
+import { deletePlaylist, episodeCountText, fetchPlaylists, setPlaylistEpisode, type Playlist, type PlaylistEpisode } from '@/lib/playlists';
+import { colors } from '@/lib/theme';
+
+const COLUMNS = 3;
+const GAP = 10;
+const SIDE = 12;
+const PADDING = 16;
+const MAX_WIDTH = 560;
+
+// Fenster "Playlists": Übersicht im Raster, neue Playlist anlegen, eine Playlist ansehen, verschicken und löschen.
+export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClose: () => void }) {
+  const router = useRouter();
+  const { width } = useWindowDimensions();
+  const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
+  const [error, setError] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [openId, setOpenId] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sentTo, setSentTo] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const res = await fetchPlaylists();
+    if (res.data) setPlaylists(res.data);
+    setError(res.error);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchPlaylists().then((res) => {
+      if (!active) return;
+      if (res.data) setPlaylists(res.data);
+      setError(res.error);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const open = playlists?.find((p) => p.id === openId) ?? null;
+  // 2 = Rahmen links und rechts
+  const tile = Math.floor((Math.min(width - 2 * SIDE, MAX_WIDTH) - 2 - 2 * PADDING - (COLUMNS - 1) * GAP) / COLUMNS);
+
+  const toList = () => {
+    setOpenId('');
+    setSentTo('');
+    setError('');
+  };
+  const back = () => {
+    if (creating) setCreating(false);
+    else if (open) toList();
+    else onClose();
+  };
+
+  const removeEpisode = async (playlist: Playlist, episode: PlaylistEpisode) => {
+    setBusy(true);
+    const res = await setPlaylistEpisode(playlist.id, episode.id, false);
+    await load();
+    setBusy(false);
+    if (res.error) setError(res.error);
+  };
+
+  const confirmDelete = (playlist: Playlist) => {
+    Alert.alert('Playlist löschen?', `„${playlist.title}“ wird endgültig gelöscht. Die Folgen selbst bleiben im Archiv.`, [
+      { text: 'Abbrechen', style: 'cancel' },
+      {
+        text: 'Löschen',
+        style: 'destructive',
+        onPress: async () => {
+          setBusy(true);
+          const message = await deletePlaylist(playlist.id);
+          await load();
+          setBusy(false);
+          if (message) setError(message);
+          else toList();
+        },
+      },
+    ]);
+  };
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={back}>
+      <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.sheet}>
+          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            {creating ? (
+              <>
+                <Text style={styles.title}>Neue Playlist</Text>
+                <PlaylistForm
+                  onCreated={() => {
+                    setCreating(false);
+                    void load();
+                  }}
+                  onCancel={() => setCreating(false)}
+                />
+              </>
+            ) : open ? (
+              <>
+                <View style={styles.head}>
+                  <PlaylistCover playlist={open} size={110} />
+                  <View style={styles.headText}>
+                    <Text style={styles.headTitle}>{open.title}</Text>
+                    <Text style={styles.muted}>{episodeCountText(open.episodes.length)}</Text>
+                    {open.from ? <Text style={styles.muted}>Von {open.from}</Text> : null}
+                  </View>
+                </View>
+                {sentTo ? <Text style={styles.success}>Deine Playlist an {sentTo} ist raus.</Text> : null}
+                {error ? <Text style={styles.error}>{error}</Text> : null}
+                {open.episodes.length > 0 ? (
+                  <Pressable
+                    style={styles.button}
+                    onPress={() => {
+                      setSentTo('');
+                      setSending(true);
+                    }}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.buttonText}>Per Telefonlawine verschicken</Text>
+                  </Pressable>
+                ) : (
+                  <Text style={styles.muted}>Noch leer. Öffne eine Folge und tippe neben dem Titelbild auf die Akte, um sie hinzuzufügen.</Text>
+                )}
+                <PlaylistEpisodes
+                  episodes={open.episodes}
+                  onOpen={(id) => {
+                    onClose();
+                    router.push(`/episode/${id}`);
+                  }}
+                  onRemove={(e) => {
+                    if (!busy) void removeEpisode(open, e);
+                  }}
+                />
+                <Pressable onPress={() => confirmDelete(open)} disabled={busy} accessibilityRole="button">
+                  <Text style={styles.delete}>Playlist löschen</Text>
+                </Pressable>
+                <Pressable onPress={toList} accessibilityRole="button">
+                  <Text style={styles.close}>Zurück</Text>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <Text style={styles.title}>Playlists</Text>
+                <Pressable style={styles.button} onPress={() => setCreating(true)} accessibilityRole="button">
+                  <Text style={styles.buttonText}>Neue Playlist</Text>
+                </Pressable>
+                {error ? <Text style={styles.error}>{error}</Text> : null}
+                {!playlists && !error ? <ActivityIndicator color={colors.accent} /> : null}
+                {playlists?.length === 0 ? <Text style={[styles.muted, styles.center]}>Du hast noch keine Playlist.</Text> : null}
+                <View style={styles.grid}>
+                  {(playlists ?? []).map((p) => (
+                    <Pressable
+                      key={p.id}
+                      style={({ pressed }) => [{ width: tile }, pressed && styles.pressed]}
+                      onPress={() => setOpenId(p.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${p.title}, ${episodeCountText(p.episodes.length)}`}
+                    >
+                      <PlaylistCover playlist={p} size={tile} />
+                      <Text style={styles.tileTitle} numberOfLines={2}>
+                        {p.title}
+                      </Text>
+                      <Text style={styles.tileCount}>{episodeCountText(p.episodes.length)}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Pressable onPress={onClose} accessibilityRole="button">
+                  <Text style={styles.close}>Schließen</Text>
+                </Pressable>
+              </>
+            )}
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+      {/* Liegt innerhalb des ersten Fensters, weil iOS zwei Fenster nur verschachtelt gleichzeitig zeigt. */}
+      {sending && open ? (
+        <NewPhoneMessage
+          friends={friends}
+          playlist={open}
+          onClose={() => setSending(false)}
+          onSent={(name) => {
+            setSending(false);
+            setSentTo(name);
+          }}
+        />
+      ) : null}
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center', paddingHorizontal: SIDE, paddingVertical: 16 },
+  sheet: { width: '100%', maxWidth: MAX_WIDTH, maxHeight: '88%', backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border },
+  content: { padding: PADDING, gap: 12 },
+  title: { fontSize: 20, fontWeight: '800', textAlign: 'center' },
+  button: { backgroundColor: colors.accent, borderRadius: 10, paddingVertical: 13, alignItems: 'center' },
+  buttonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP, rowGap: 14 },
+  pressed: { opacity: 0.6 },
+  tileTitle: { fontSize: 14, lineHeight: 18, fontWeight: '600', marginTop: 6 },
+  tileCount: { fontSize: 12, color: colors.muted },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  headText: { flex: 1, gap: 4 },
+  headTitle: { fontSize: 20, fontWeight: '800' },
+  muted: { fontSize: 14, color: colors.muted },
+  center: { textAlign: 'center' },
+  success: { backgroundColor: colors.successBg, color: colors.successText, padding: 10, borderRadius: 8, fontSize: 15, overflow: 'hidden' },
+  error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
+  delete: { color: colors.danger, fontSize: 15, fontWeight: '600', textAlign: 'center', paddingVertical: 4 },
+  close: { color: colors.accentText, fontSize: 15, fontWeight: '600', textAlign: 'center', paddingVertical: 4 },
+});

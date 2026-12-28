@@ -6,11 +6,14 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { BingoWindow } from '@/components/BingoWindow';
 import { NewPhoneMessage } from '@/components/NewPhoneMessage';
 import { PhoneAvalancheButton } from '@/components/PhoneAvalancheButton';
+import { CaseFileIcon } from '@/components/PlaylistParts';
+import { ReceivedPlaylist } from '@/components/ReceivedPlaylist';
 import { Text } from '@/components/Themed';
 import { answerBingo } from '@/lib/bingoGames';
 import { coverUrl } from '@/lib/covers';
 import type { Friend } from '@/lib/friends';
 import { fetchPhoneMessages, markPhoneMessageRead, messageTime, newMessagesText, type PhoneMessage } from '@/lib/phoneMessages';
+import { episodeCountText } from '@/lib/playlists';
 import { colors } from '@/lib/theme';
 
 // Ein Beitrag auf dem Anrufbeantworter: Datum, Uhrzeit, Absender. Geöffnet zeigt er Nachricht und Folge.
@@ -22,6 +25,7 @@ function MessageEntry({
   onEpisode,
   onAnswer,
   onBingo,
+  onPlaylist,
 }: {
   message: PhoneMessage;
   open: boolean;
@@ -30,6 +34,7 @@ function MessageEntry({
   onEpisode: () => void;
   onAnswer: (accept: boolean) => void;
   onBingo: () => void;
+  onPlaylist: () => void;
 }) {
   const { date, time } = messageTime(message.createdAt);
   return (
@@ -59,15 +64,30 @@ function MessageEntry({
       {open ? (
         <View style={styles.entryBody}>
           {message.body ? <Text style={styles.body} selectable>{message.body}</Text> : null}
-          <Pressable style={styles.episode} onPress={onEpisode} accessibilityRole="button" accessibilityLabel={`${message.episodeTitle} öffnen`}>
-            <Image source={{ uri: coverUrl(message.coverPath) }} style={styles.cover} contentFit="cover" />
-            <View style={styles.entryText}>
-              <Text style={styles.episodeTitle} numberOfLines={3}>
-                {message.episodeTitle}
-              </Text>
-              <Text style={styles.link}>Folge ansehen</Text>
-            </View>
-          </Pressable>
+          {message.playlist ? (
+            <Pressable style={styles.episode} onPress={onPlaylist} accessibilityRole="button" accessibilityLabel={`Playlist ${message.playlist.title} öffnen`}>
+              <View style={[styles.cover, styles.playlistCover]}>
+                <CaseFileIcon size={52} />
+              </View>
+              <View style={styles.entryText}>
+                <Text style={styles.episodeTitle} numberOfLines={3}>
+                  {message.playlist.title}
+                </Text>
+                <Text style={styles.declined}>Playlist mit {episodeCountText(message.playlist.count)}</Text>
+                <Text style={styles.link}>{message.playlist.saved ? 'Übernommen, ansehen' : 'Playlist ansehen'}</Text>
+              </View>
+            </Pressable>
+          ) : (
+            <Pressable style={styles.episode} onPress={onEpisode} accessibilityRole="button" accessibilityLabel={`${message.episodeTitle} öffnen`}>
+              <Image source={{ uri: coverUrl(message.coverPath) }} style={styles.cover} contentFit="cover" />
+              <View style={styles.entryText}>
+                <Text style={styles.episodeTitle} numberOfLines={3}>
+                  {message.episodeTitle}
+                </Text>
+                <Text style={styles.link}>Folge ansehen</Text>
+              </View>
+            </Pressable>
+          )}
           {message.bingo?.status === 'invited' ? (
             <View style={styles.answers}>
               <Pressable style={[styles.button, styles.answer, busy && styles.disabled]} onPress={() => onAnswer(true)} disabled={busy} accessibilityRole="button">
@@ -102,6 +122,7 @@ export function PhoneAvalanche({ width, friends }: { width: number; friends: Fri
   const [sentTo, setSentTo] = useState('');
   const [bingoId, setBingoId] = useState(''); // geöffnetes Bingo aus einer Einladung
   const [answering, setAnswering] = useState(false);
+  const [playlistFrom, setPlaylistFrom] = useState(''); // Nachricht, deren Playlist geöffnet ist
 
   const load = useCallback(async () => {
     const res = await fetchPhoneMessages();
@@ -128,6 +149,7 @@ export function PhoneAvalanche({ width, friends }: { width: number; friends: Fri
 
   const messages = loaded.map((m) => (heardIds.includes(m.id) ? { ...m, isNew: false } : m));
   const hasNew = messages.some((m) => m.isNew);
+  const playlistMessage = messages.find((m) => m.id === playlistFrom);
 
   const toggle = (m: PhoneMessage) => {
     setOpenId(openId === m.id ? '' : m.id);
@@ -189,6 +211,7 @@ export function PhoneAvalanche({ width, friends }: { width: number; friends: Fri
                   onToggle={() => toggle(m)}
                   onAnswer={(accept) => void answer(m.bingo?.id ?? '', accept)}
                   onBingo={() => setBingoId(m.bingo?.id ?? '')}
+                  onPlaylist={() => setPlaylistFrom(m.id)}
                   onEpisode={() => {
                     close();
                     router.push(`/episode/${m.episodeId}`);
@@ -210,6 +233,20 @@ export function PhoneAvalanche({ width, friends }: { width: number; friends: Fri
               setComposing(false);
               setSentTo(name);
             }}
+          />
+        ) : null}
+        {playlistMessage?.playlist ? (
+          <ReceivedPlaylist
+            id={playlistMessage.playlist.id}
+            sender={playlistMessage.sender}
+            saved={playlistMessage.playlist.saved}
+            onSaved={() => void load()}
+            onEpisode={(id) => {
+              setPlaylistFrom('');
+              close();
+              router.push(`/episode/${id}`);
+            }}
+            onClose={() => setPlaylistFrom('')}
           />
         ) : null}
         {bingoId ? (
@@ -255,6 +292,7 @@ const styles = StyleSheet.create({
   body: { fontSize: 16, lineHeight: 22 },
   episode: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   cover: { width: 72, height: 72, borderRadius: 8, backgroundColor: colors.surfaceAlt },
+  playlistCover: { alignItems: 'center', justifyContent: 'center' },
   episodeTitle: { fontSize: 15, fontWeight: '600' },
   answers: { flexDirection: 'row', gap: 8 },
   answer: { flex: 1 },

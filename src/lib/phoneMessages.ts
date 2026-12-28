@@ -15,6 +15,7 @@ export type PhoneMessage = {
   episodeTitle: string;
   coverPath: string | null;
   bingo: { id: string; status: BingoStatus } | null; // gesetzt, wenn die Nachricht eine Einladung zum Bingo ist
+  playlist: { id: string; title: string; count: number; saved: boolean } | null; // gesetzt, wenn eine Playlist dabei ist
 };
 
 export const MESSAGE_MAX_LENGTH = 1000;
@@ -40,6 +41,10 @@ export async function fetchPhoneMessages(): Promise<{ data: PhoneMessage[] | nul
       cover_path: string | null;
       bingo_id?: string | null;
       bingo_status?: BingoStatus | null;
+      playlist_id?: string | null;
+      playlist_title?: string | null;
+      playlist_count?: number | null;
+      playlist_saved?: boolean | null;
     }[];
     return {
       data: rows.map((r) => ({
@@ -52,6 +57,9 @@ export async function fetchPhoneMessages(): Promise<{ data: PhoneMessage[] | nul
         episodeTitle: r.episode_title ?? '',
         coverPath: r.cover_path,
         bingo: r.bingo_id && r.bingo_status ? { id: r.bingo_id, status: r.bingo_status } : null,
+        playlist: r.playlist_id
+          ? { id: r.playlist_id, title: r.playlist_title ?? '', count: Number(r.playlist_count) || 0, saved: r.playlist_saved === true }
+          : null,
       })),
       error: '',
     };

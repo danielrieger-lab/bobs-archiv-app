@@ -6,6 +6,7 @@ import DateTimePicker, { type DateTimePickerEvent } from '@react-native-communit
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { AddToPlaylist } from '@/components/AddToPlaylist';
 import { RatingStars, IconToggle } from '@/components/RatingIcons';
 import { CharacterCard } from '@/components/CharacterCarousel';
 import { DropdownScrollView, type CharacterOption } from '@/components/CharacterInput';
@@ -873,11 +874,18 @@ export default function EpisodeDetail() {
     >
     <View style={styles.header}>
       {metaLine ? <Text style={styles.metaLine}>{metaLine}</Text> : null}
-      {cover ? (
-        <Image source={{ uri: cover }} style={styles.cover} contentFit="cover" transition={150} accessibilityLabel={`Titelbild: ${title}`} />
-      ) : (
-        <View style={styles.cover} />
-      )}
+      <View>
+        {cover ? (
+          <Image source={{ uri: cover }} style={styles.cover} contentFit="cover" transition={150} accessibilityLabel={`Titelbild: ${title}`} />
+        ) : (
+          <View style={styles.cover} />
+        )}
+        {id ? (
+          <View style={styles.playlistButton}>
+            <AddToPlaylist episodeId={id} episodeTitle={title} />
+          </View>
+        ) : null}
+      </View>
       <View style={styles.ratingRow}>
         <View style={styles.ratingBox}>
           <Text style={styles.ratingLabel}>Mein Rating</Text>
@@ -1220,6 +1228,7 @@ const styles = StyleSheet.create({
   header: { alignItems: 'center', gap: 8, paddingTop: 8, paddingBottom: 10, paddingHorizontal: 16, backgroundColor: colors.background, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   metaLine: { color: colors.muted, fontSize: 14, textAlign: 'center' },
   cover: { width: 220, height: 220, borderRadius: 12, alignSelf: 'center', backgroundColor: colors.surfaceAlt },
+  playlistButton: { position: 'absolute', top: 0, left: 226 }, // rechts neben dem 220 breiten Titelbild
   ratingRow: { flexDirection: 'row', gap: 12, alignSelf: 'stretch' },
   ratingBox: { flex: 1, alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingVertical: 8, backgroundColor: colors.surface },
   ratingLabel: { color: colors.muted, fontSize: 12 },

@@ -6,6 +6,7 @@ import { CommunityTile } from '@/components/CommunityTile';
 import { EpisodeOfMonthTile } from '@/components/EpisodeOfMonthTile';
 import { FriendCard } from '@/components/FriendCard';
 import { PhoneAvalanche } from '@/components/PhoneAvalanche';
+import { PlaylistTile } from '@/components/PlaylistTile';
 import { Text, TextInput } from '@/components/Themed';
 import {
   addFriend,
@@ -183,6 +184,7 @@ export default function SocialScreen() {
         <BingoTile width={tileWidth} friends={friends} />
         <CommunityTile width={tileWidth} />
       </View>
+      <PlaylistTile friends={friends} />
 
       <View style={styles.card}>
         <Text style={styles.h2}>Dein Freundecode</Text>
