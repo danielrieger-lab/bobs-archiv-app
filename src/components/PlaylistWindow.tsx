@@ -17,7 +17,7 @@ import { PlaylistForm } from '@/components/PlaylistForm';
 import { PlaylistCover, PlaylistEpisodes } from '@/components/PlaylistParts';
 import { Text } from '@/components/Themed';
 import type { Friend } from '@/lib/friends';
-import { deletePlaylist, episodeCountText, fetchPlaylists, setPlaylistEpisode, type Playlist, type PlaylistEpisode } from '@/lib/playlists';
+import { deletePlaylist, episodeCountText, fetchPlaylists, followPlaylist, setPlaylistEpisode, type Playlist, type PlaylistEpisode } from '@/lib/playlists';
 import { colors } from '@/lib/theme';
 
 const COLUMNS = 3;
@@ -26,13 +26,15 @@ const SIDE = 12;
 const PADDING = 16;
 const MAX_WIDTH = 560;
 
-// Fenster "Playlists": Übersicht im Raster, neue Playlist anlegen, eine Playlist ansehen, verschicken und löschen.
+// Fenster "Playlists": Übersicht im Raster, neue Playlist anlegen, eine Playlist ansehen, ändern, verschicken und löschen.
+// Playlists von Freunden lassen sich nur ansehen und aus der Übersicht nehmen.
 export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClose: () => void }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [openId, setOpenId] = useState('');
   const [sending, setSending] = useState(false);
   const [sentTo, setSentTo] = useState('');
@@ -67,6 +69,7 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
   };
   const back = () => {
     if (creating) setCreating(false);
+    else if (editing) setEditing(false);
     else if (open) toList();
     else onClose();
   };
@@ -79,8 +82,17 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
     if (res.error) setError(res.error);
   };
 
+  const unfollow = async (playlist: Playlist) => {
+    setBusy(true);
+    const res = await followPlaylist(playlist.id, false);
+    await load();
+    setBusy(false);
+    if (res.error) setError(res.error);
+    else toList();
+  };
+
   const confirmDelete = (playlist: Playlist) => {
-    Alert.alert('Playlist löschen?', `„${playlist.title}“ wird endgültig gelöscht. Die Folgen selbst bleiben im Archiv.`, [
+    Alert.alert('Playlist löschen?', `„${playlist.title}“ wird endgültig gelöscht, auch bei Freunden, denen du sie geschickt hast. Die Folgen selbst bleiben im Archiv.`, [
       { text: 'Abbrechen', style: 'cancel' },
       {
         text: 'Löschen',
@@ -106,11 +118,23 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
               <>
                 <Text style={styles.title}>Neue Playlist</Text>
                 <PlaylistForm
-                  onCreated={() => {
+                  onSaved={() => {
                     setCreating(false);
                     void load();
                   }}
                   onCancel={() => setCreating(false)}
+                />
+              </>
+            ) : open && editing ? (
+              <>
+                <Text style={styles.title}>Playlist bearbeiten</Text>
+                <PlaylistForm
+                  playlist={open}
+                  onSaved={() => {
+                    setEditing(false);
+                    void load();
+                  }}
+                  onCancel={() => setEditing(false)}
                 />
               </>
             ) : open ? (
@@ -120,12 +144,25 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
                   <View style={styles.headText}>
                     <Text style={styles.headTitle}>{open.title}</Text>
                     <Text style={styles.muted}>{episodeCountText(open.episodes.length)}</Text>
-                    {open.from ? <Text style={styles.muted}>Von {open.from}</Text> : null}
+                    {open.mine ? (
+                      <Pressable
+                        onPress={() => {
+                          setSentTo('');
+                          setEditing(true);
+                        }}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                      >
+                        <Text style={styles.link}>Bearbeiten</Text>
+                      </Pressable>
+                    ) : (
+                      <Text style={styles.muted}>Von {open.owner}</Text>
+                    )}
                   </View>
                 </View>
                 {sentTo ? <Text style={styles.success}>Deine Playlist an {sentTo} ist raus.</Text> : null}
                 {error ? <Text style={styles.error}>{error}</Text> : null}
-                {open.episodes.length > 0 ? (
+                {!open.mine ? null : open.episodes.length > 0 ? (
                   <Pressable
                     style={styles.button}
                     onPress={() => {
@@ -145,12 +182,16 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
                     onClose();
                     router.push(`/episode/${id}`);
                   }}
-                  onRemove={(e) => {
-                    if (!busy) void removeEpisode(open, e);
-                  }}
+                  onRemove={
+                    open.mine
+                      ? (e) => {
+                          if (!busy) void removeEpisode(open, e);
+                        }
+                      : undefined
+                  }
                 />
-                <Pressable onPress={() => confirmDelete(open)} disabled={busy} accessibilityRole="button">
-                  <Text style={styles.delete}>Playlist löschen</Text>
+                <Pressable onPress={() => (open.mine ? confirmDelete(open) : void unfollow(open))} disabled={busy} accessibilityRole="button">
+                  <Text style={styles.delete}>{open.mine ? 'Playlist löschen' : 'Aus meinen Playlists entfernen'}</Text>
                 </Pressable>
                 <Pressable onPress={toList} accessibilityRole="button">
                   <Text style={styles.close}>Zurück</Text>
@@ -179,6 +220,11 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
                         {p.title}
                       </Text>
                       <Text style={styles.tileCount}>{episodeCountText(p.episodes.length)}</Text>
+                      {p.mine ? null : (
+                        <Text style={styles.tileCount} numberOfLines={1}>
+                          Von {p.owner}
+                        </Text>
+                      )}
                     </Pressable>
                   ))}
                 </View>
@@ -225,5 +271,6 @@ const styles = StyleSheet.create({
   success: { backgroundColor: colors.successBg, color: colors.successText, padding: 10, borderRadius: 8, fontSize: 15, overflow: 'hidden' },
   error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
   delete: { color: colors.danger, fontSize: 15, fontWeight: '600', textAlign: 'center', paddingVertical: 4 },
+  link: { color: colors.accentText, fontSize: 15, fontWeight: '600' },
   close: { color: colors.accentText, fontSize: 15, fontWeight: '600', textAlign: 'center', paddingVertical: 4 },
 });

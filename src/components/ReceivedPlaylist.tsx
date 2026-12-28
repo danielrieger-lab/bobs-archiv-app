@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { PlaylistCover, PlaylistEpisodes } from '@/components/PlaylistParts';
 import { Text } from '@/components/Themed';
-import { episodeCountText, fetchReceivedPlaylist, savePlaylist, type Playlist } from '@/lib/playlists';
+import { episodeCountText, fetchReceivedPlaylist, followPlaylist, type Playlist } from '@/lib/playlists';
 import { colors } from '@/lib/theme';
 
-// Eine Playlist aus der Telefonlawine: ansehen und in die eigenen Playlists übernehmen.
+// Eine Playlist aus der Telefonlawine: ansehen und in die eigene Übersicht aufnehmen.
+// Es ist die Playlist des Freundes, spätere Änderungen erscheinen also auch hier.
 export function ReceivedPlaylist({
   id,
   sender,
@@ -40,7 +41,7 @@ export function ReceivedPlaylist({
   const save = async () => {
     setSaving(true);
     setError('');
-    const res = await savePlaylist(id);
+    const res = await followPlaylist(id, true);
     setSaving(false);
     if (res.error) setError(res.error);
     else onSaved();
@@ -65,7 +66,7 @@ export function ReceivedPlaylist({
                   <Text style={styles.success}>Liegt in deinen Playlists.</Text>
                 ) : (
                   <Pressable style={[styles.button, saving && styles.disabled]} onPress={save} disabled={saving} accessibilityRole="button">
-                    {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>In meine Playlists übernehmen</Text>}
+                    {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Zu meinen Playlists hinzufügen</Text>}
                   </Pressable>
                 )}
                 <PlaylistEpisodes episodes={playlist.episodes} onOpen={onEpisode} />

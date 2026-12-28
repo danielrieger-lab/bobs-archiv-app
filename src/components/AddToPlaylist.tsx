@@ -17,7 +17,7 @@ export function AddToPlaylist({ episodeId, episodeTitle }: { episodeId: string; 
 
   const load = async () => {
     const res = await fetchPlaylists();
-    if (res.data) setPlaylists(res.data);
+    if (res.data) setPlaylists(res.data.filter((p) => p.mine));
     setError(res.error);
   };
 
@@ -60,7 +60,7 @@ export function AddToPlaylist({ episodeId, episodeTitle }: { episodeId: string; 
               {creating ? (
                 <PlaylistForm
                   episodeId={episodeId}
-                  onCreated={() => {
+                  onSaved={() => {
                     setCreating(false);
                     void load();
                   }}

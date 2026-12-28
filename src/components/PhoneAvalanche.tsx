@@ -74,7 +74,7 @@ function MessageEntry({
                   {message.playlist.title}
                 </Text>
                 <Text style={styles.declined}>Playlist mit {episodeCountText(message.playlist.count)}</Text>
-                <Text style={styles.link}>{message.playlist.saved ? 'Übernommen, ansehen' : 'Playlist ansehen'}</Text>
+                <Text style={styles.link}>Playlist ansehen</Text>
               </View>
             </Pressable>
           ) : (

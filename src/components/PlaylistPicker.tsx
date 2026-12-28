@@ -14,7 +14,7 @@ export function PlaylistPicker({ value, onChange }: { value: Playlist | null; on
     let active = true;
     fetchPlaylists().then((res) => {
       if (!active) return;
-      if (res.data) setPlaylists(res.data.filter((p) => p.episodes.length > 0));
+      if (res.data) setPlaylists(res.data.filter((p) => p.mine && p.episodes.length > 0));
       setError(res.error);
     });
     return () => {

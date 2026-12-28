@@ -1,4 +1,5 @@
-// Playlists: Folgen sammeln und per Telefonlawine verschicken (Funktionen in supabase/migrations/20261228180000_playlists.sql).
+// Playlists: Folgen sammeln und per Telefonlawine verschicken (Funktionen in supabase/migrations/20261228220000_shared_playlists.sql).
+// Verschickte Playlists sind keine Kopien: Freunde sehen immer den aktuellen Stand, ändern kann sie nur der Besitzer.
 
 import { isNetworkError } from '@/lib/offline';
 import { supabase } from '@/lib/supabase';
@@ -11,7 +12,8 @@ export type Playlist = {
   id: string;
   title: string;
   cover: string; // eigenes Coverbild als data-URI, '' = keins
-  from: string; // Name des Freundes, der sie geschickt hat, '' = selbst angelegt
+  mine: boolean; // false = Playlist eines Freundes, nur ansehen
+  owner: string; // Name des Besitzers
   episodes: PlaylistEpisode[];
 };
 
@@ -28,38 +30,40 @@ const REASONS: Record<string, string> = {
   cover: 'Das Coverbild ist zu groß. Wähle bitte ein anderes.',
   no_episode: 'Diese Folge gibt es nicht mehr.',
   too_many: 'Du hast schon 200 Playlists. Lösche zuerst eine.',
-  gone: 'Diese Playlist gibt es nicht mehr.',
+  gone: 'Diese Playlist ist nicht mehr verfügbar.',
   empty: 'Diese Playlist ist noch leer. Füge zuerst eine Folge hinzu.',
   not_friend: 'Ihr seid nicht mehr befreundet. Nachrichten gehen nur an Freunde.',
   too_long: 'Die Nachricht ist zu lang.',
   not_signed_in: 'Du bist nicht angemeldet.',
 };
 
-// Coverbilder ändern sich nie. Einmal geladen, bleiben sie bis zum Beenden der App im Speicher.
+// Geladene Coverbilder bleiben bis zum Beenden der App im Speicher. Ein geändertes Bild hat einen neuen Schlüssel.
 const coverCache = new Map<string, string>();
 
 type PlaylistRow = {
   id: string;
   title: string;
-  has_cover: boolean;
-  from_name: string | null;
+  cover_key: string | null;
+  mine: boolean;
+  owner_name: string | null;
   episodes: { id: string; title: string | null; cover_path: string | null }[];
 };
 
 async function toPlaylists(rows: PlaylistRow[]): Promise<Playlist[]> {
-  const missing = rows.filter((r) => r.has_cover && !coverCache.has(r.id)).map((r) => r.id);
+  const missing = rows.filter((r) => r.cover_key && !coverCache.has(r.cover_key)).map((r) => r.id);
   if (missing.length > 0) {
     // Klappt das nicht, erscheinen vorerst die Titelbilder der Folgen.
     const { data } = await supabase.rpc('playlist_covers', { p_ids: missing });
-    for (const [id, base64] of Object.entries((data ?? {}) as Record<string, string>)) {
-      coverCache.set(id, `data:image/jpeg;base64,${base64}`);
+    for (const [key, base64] of Object.entries((data ?? {}) as Record<string, string>)) {
+      coverCache.set(key, `data:image/jpeg;base64,${base64}`);
     }
   }
   return rows.map((r) => ({
     id: r.id,
     title: r.title,
-    cover: coverCache.get(r.id) ?? '',
-    from: r.from_name ?? '',
+    cover: coverCache.get(r.cover_key ?? '') ?? '',
+    mine: r.mine,
+    owner: r.owner_name || 'Unbekannt',
     episodes: r.episodes.map((e) => ({ id: e.id, title: e.title ?? '', coverPath: e.cover_path })),
   }));
 }
@@ -104,11 +108,15 @@ async function call(name: string, args: Record<string, unknown>): Promise<Playli
 // cover: Base64 ohne Vorspann, '' = keins. episodeId: erste Folge, falls schon bekannt.
 export const createPlaylist = (title: string, cover: string, episodeId?: string) =>
   call('create_playlist', { p_title: title.trim(), p_cover: cover || null, p_episode_id: episodeId ?? null });
+// cover: null = Bild behalten, '' = Bild entfernen, sonst neues Bild (Base64).
+export const updatePlaylist = (id: string, title: string, cover: string | null) =>
+  call('update_playlist', { p_id: id, p_title: title.trim(), p_cover: cover });
 export const setPlaylistEpisode = (id: string, episodeId: string, on: boolean) =>
   call('set_playlist_episode', { p_id: id, p_episode_id: episodeId, p_on: on });
 export const sendPlaylist = (friendId: string, id: string, body: string) =>
   call('send_playlist', { p_to: friendId, p_id: id, p_body: body.trim() });
-export const savePlaylist = (id: string) => call('save_playlist', { p_id: id });
+// Playlist eines Freundes in die eigene Übersicht aufnehmen oder wieder herausnehmen.
+export const followPlaylist = (id: string, on: boolean) => call('follow_playlist', { p_id: id, p_on: on });
 
 // Gibt eine Fehlermeldung zurück ('' = gelöscht).
 export async function deletePlaylist(id: string): Promise<string> {

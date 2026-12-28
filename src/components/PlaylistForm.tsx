@@ -3,13 +3,26 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Text, TextInput } from '@/components/Themed';
 import { pickCover } from '@/lib/pickCover';
-import { createPlaylist, PLAYLIST_TITLE_MAX_LENGTH } from '@/lib/playlists';
+import { createPlaylist, PLAYLIST_TITLE_MAX_LENGTH, updatePlaylist, type Playlist } from '@/lib/playlists';
 import { colors } from '@/lib/theme';
 
-// Neue Playlist: Titel und auf Wunsch ein Coverbild. Mit episodeId kommt die Folge gleich hinein.
-export function PlaylistForm({ episodeId, onCreated, onCancel }: { episodeId?: string; onCreated: () => void; onCancel: () => void }) {
-  const [title, setTitle] = useState('');
-  const [cover, setCover] = useState('');
+const PREFIX = 'data:image/jpeg;base64,';
+
+// Titel und auf Wunsch ein Coverbild: für eine neue Playlist (mit episodeId kommt die Folge gleich hinein)
+// oder zum Ändern einer vorhandenen (playlist).
+export function PlaylistForm({
+  playlist,
+  episodeId,
+  onSaved,
+  onCancel,
+}: {
+  playlist?: Playlist;
+  episodeId?: string;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const [title, setTitle] = useState(playlist?.title ?? '');
+  const [cover, setCover] = useState(playlist?.cover ?? ''); // data-URI
   const [picking, setPicking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -22,7 +35,7 @@ export function PlaylistForm({ episodeId, onCreated, onCancel }: { episodeId?: s
     setError('');
     try {
       const picked = await pickCover();
-      if (picked) setCover(picked);
+      if (picked) setCover(PREFIX + picked);
     } catch {
       setError('Dieses Bild konnte nicht geladen werden. Wähle bitte ein anderes.');
     }
@@ -33,10 +46,13 @@ export function PlaylistForm({ episodeId, onCreated, onCancel }: { episodeId?: s
     if (!canSave) return;
     setSaving(true);
     setError('');
-    const res = await createPlaylist(title, cover, episodeId);
+    const base64 = cover.replace(PREFIX, '');
+    const res = playlist
+      ? await updatePlaylist(playlist.id, title, cover === playlist.cover ? null : base64)
+      : await createPlaylist(title, base64, episodeId);
     setSaving(false);
     if (res.error) setError(res.error);
-    else onCreated();
+    else onSaved();
   };
 
   return (
@@ -53,7 +69,7 @@ export function PlaylistForm({ episodeId, onCreated, onCancel }: { episodeId?: s
       />
       <Text style={styles.label}>Coverbild (optional)</Text>
       <View style={styles.coverRow}>
-        {cover ? <Image source={{ uri: `data:image/jpeg;base64,${cover}` }} style={styles.cover} contentFit="cover" /> : null}
+        {cover ? <Image source={{ uri: cover }} style={styles.cover} contentFit="cover" /> : null}
         <View style={styles.coverActions}>
           <Pressable style={[styles.button, styles.secondary, busy && styles.disabled]} onPress={choose} disabled={busy} accessibilityRole="button">
             {picking ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{cover ? 'Anderes Bild' : 'Bild auswählen'}</Text>}
@@ -69,7 +85,7 @@ export function PlaylistForm({ episodeId, onCreated, onCancel }: { episodeId?: s
       </View>
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <Pressable style={[styles.button, !canSave && styles.disabled]} onPress={save} disabled={!canSave} accessibilityRole="button">
-        {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Playlist erstellen</Text>}
+        {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{playlist ? 'Speichern' : 'Playlist erstellen'}</Text>}
       </Pressable>
       <Pressable onPress={onCancel} disabled={busy} accessibilityRole="button">
         <Text style={styles.link}>Abbrechen</Text>
