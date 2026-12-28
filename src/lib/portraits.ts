@@ -18,6 +18,9 @@ const morton = { source: require('../../assets/images/portraits/morton.jpg'), ge
 const titus = { source: require('../../assets/images/portraits/onkel-titus.jpg'), gender: 'male', tint: '#35261A' } as const;
 const peter = { source: require('../../assets/images/portraits/peter-shaw.jpg'), gender: 'male', tint: '#06324A' } as const;
 const mathilda = { source: require('../../assets/images/portraits/tante-mathilda.jpg'), gender: 'female', tint: '#45202F' } as const;
+const cotta = { source: require('../../assets/images/portraits/inspektor-cotta.jpg'), gender: 'male', tint: '#1B2450' } as const;
+const reynolds = { source: require('../../assets/images/portraits/kommissar-reynolds.jpg'), gender: 'male', tint: '#17333A' } as const;
+const jeffrey = { source: require('../../assets/images/portraits/jeffrey.jpg'), gender: 'male', tint: '#06423F' } as const;
 const hugenay = { source: require('../../assets/images/portraits/victor-hugenay.jpg'), gender: 'male', tint: '#3A0F1E' } as const;
 
 // Rollenname (kleingeschrieben, Teil vor dem Komma) -> Porträt.
@@ -44,6 +47,11 @@ const PORTRAITS: Record<string, Portrait> = {
   'mathilda jonas': mathilda,
   'victor hugenay': hugenay,
   hugenay: hugenay,
+  'inspektor cotta': cotta,
+  cotta: cotta,
+  'kommissar reynolds': reynolds,
+  reynolds: reynolds,
+  jeffrey: jeffrey,
 };
 
 export function portraitFor(name: string): Portrait | null {
@@ -116,6 +124,9 @@ export const AVATARS: AvatarChoice[] = [
   { key: 'tante-mathilda', label: 'Tante Mathilda', ...mathilda },
   { key: 'onkel-titus', label: 'Onkel Titus', ...titus },
   { key: 'morton', label: 'Morton', ...morton },
+  { key: 'inspektor-cotta', label: 'Inspektor Cotta', ...cotta },
+  { key: 'kommissar-reynolds', label: 'Kommissar Reynolds', ...reynolds },
+  { key: 'jeffrey', label: 'Jeffrey', ...jeffrey },
   { key: 'kelly-madigan', label: 'Kelly Madigan', ...kelly },
   { key: 'elizabeth', label: 'Elizabeth', ...elizabeth },
   { key: 'lys-de-kerk', label: 'Lys de Kerk', ...lys },
