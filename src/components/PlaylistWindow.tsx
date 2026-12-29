@@ -22,7 +22,7 @@ import { deletePlaylist, episodeCountText, fetchPlaylists, followPlaylist, setPl
 import { colors } from '@/lib/theme';
 
 // Seite "Playlists" (füllt den ganzen Bildschirm): Übersicht mit Suche und Filtern, neue Playlist anlegen, eine Playlist ansehen, befüllen, ändern, verschicken und löschen.
-// Playlists von Freunden lassen sich nur ansehen und aus der Übersicht nehmen.
+// Playlists von Freunden lassen sich nur ansehen, speichern und wieder aus der Übersicht nehmen.
 export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClose: () => void }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -32,6 +32,7 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
   const [editing, setEditing] = useState(false);
   const [filling, setFilling] = useState(false);
   const [openId, setOpenId] = useState('');
+  const [found, setFound] = useState<Playlist | null>(null); // geöffnete Playlist eines Freundes, die noch nicht gespeichert ist
   const [sending, setSending] = useState(false);
   const [sentTo, setSentTo] = useState('');
   const [busy, setBusy] = useState(false);
@@ -54,7 +55,8 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
     };
   }, []);
 
-  const open = playlists?.find((p) => p.id === openId) ?? null;
+  const listed = playlists?.find((p) => p.id === openId) ?? null;
+  const open = listed ?? (found?.id === openId ? found : null);
   const inList = !creating && !open;
 
   const toList = () => {
@@ -77,6 +79,15 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
   const removeEpisode = async (playlist: Playlist, episode: PlaylistEpisode) => {
     setBusy(true);
     const res = await setPlaylistEpisode(playlist.id, episode.id, false);
+    await load();
+    setBusy(false);
+    if (res.error) setError(res.error);
+  };
+
+  const save = async (playlist: Playlist) => {
+    if (busy) return;
+    setBusy(true);
+    const res = await followPlaylist(playlist.id, true);
     await load();
     setBusy(false);
     if (res.error) setError(res.error);
@@ -117,7 +128,17 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
       >
         {/* Die Übersicht bleibt im Hintergrund bestehen, damit Suche, Filter und Scrollposition erhalten bleiben. */}
         <View style={inList ? styles.fill : styles.hidden}>
-          <PlaylistLibrary playlists={playlists} error={error} onOpen={setOpenId} onCreate={() => setCreating(true)} onClose={onClose} />
+          <PlaylistLibrary
+            playlists={playlists}
+            error={error}
+            onOpen={(p) => {
+              setFound(p.mine ? null : p);
+              setOpenId(p.id);
+            }}
+            onSave={(p) => void save(p)}
+            onCreate={() => setCreating(true)}
+            onClose={onClose}
+          />
         </View>
         {inList ? null : open && filling ? (
           <PlaylistFill playlist={open} onDone={doneFilling} />
@@ -174,6 +195,17 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
                         <LineIcon name="plus" color="#000000" />
                       </Pressable>
                     ) : null}
+                    {!open.mine && !listed ? (
+                      <Pressable
+                        style={({ pressed }) => [styles.save, (pressed || busy) && styles.pressed]}
+                        onPress={() => void save(open)}
+                        disabled={busy}
+                        accessibilityRole="button"
+                      >
+                        <Text style={styles.saveText}>Speichern</Text>
+                      </Pressable>
+                    ) : null}
+                    {!open.mine && listed ? <Text style={styles.saved}>✓ Gespeichert</Text> : null}
                   </View>
                   {open.mine ? (
                     <View style={styles.pills}>
@@ -220,9 +252,11 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
                         : undefined
                     }
                   />
-                  <Pressable onPress={() => (open.mine ? confirmDelete(open) : void unfollow(open))} disabled={busy} accessibilityRole="button">
-                    <Text style={styles.delete}>{open.mine ? 'Playlist löschen' : 'Aus meinen Playlists entfernen'}</Text>
-                  </Pressable>
+                  {listed ? (
+                    <Pressable onPress={() => (open.mine ? confirmDelete(open) : void unfollow(open))} disabled={busy} accessibilityRole="button">
+                      <Text style={styles.delete}>{open.mine ? 'Playlist löschen' : 'Aus meinen Playlists entfernen'}</Text>
+                    </Pressable>
+                  ) : null}
                 </>
               ) : null}
             </ScrollView>
@@ -259,6 +293,9 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   byline: { flex: 1, fontSize: 14, color: colors.muted },
   add: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  save: { backgroundColor: colors.accent, borderRadius: 999, paddingHorizontal: 20, paddingVertical: 11 },
+  saveText: { color: '#000000', fontSize: 15, fontWeight: '700' },
+  saved: { color: colors.success, fontSize: 15, fontWeight: '600' },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pill: { borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
   pillText: { fontSize: 14, fontWeight: '600' },

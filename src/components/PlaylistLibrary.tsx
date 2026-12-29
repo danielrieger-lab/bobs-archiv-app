@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { PlaylistCover } from '@/components/PlaylistParts';
 import { Text, TextInput } from '@/components/Themed';
-import { episodeCountText, type Playlist } from '@/lib/playlists';
+import { episodeCountText, searchFriendPlaylists, type Playlist } from '@/lib/playlists';
 import { colors } from '@/lib/theme';
 
 const COLUMNS = 3;
@@ -49,6 +49,39 @@ function Chip({ label, active, onPress }: { label: string; active: boolean; onPr
   );
 }
 
+function Tile({ playlist, size, onPress, onSave }: { playlist: Playlist; size: number; onPress: () => void; onSave?: () => void }) {
+  const count = episodeCountText(playlist.episodes.length);
+  return (
+    <View style={{ width: size }}>
+      <Pressable
+        style={({ pressed }) => pressed && styles.pressed}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`${playlist.title}, ${playlist.mine ? '' : `von ${playlist.owner}, `}${count}`}
+      >
+        <PlaylistCover playlist={playlist} size={size} />
+        <Text style={styles.name} numberOfLines={2}>
+          {playlist.title}
+        </Text>
+        <Text style={styles.sub} numberOfLines={1}>
+          {playlist.mine ? count : `Von ${playlist.owner}`}
+        </Text>
+      </Pressable>
+      {onSave ? (
+        <Pressable
+          style={({ pressed }) => [styles.save, { top: size - 38 }, pressed && styles.pressed]}
+          onPress={onSave}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={`${playlist.title} speichern`}
+        >
+          <LineIcon name="plus" size={18} color="#000000" />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 // Der Server liefert die zuletzt angelegten oder übernommenen Playlists zuerst.
 const SORTS = [
   { key: 'recent', label: 'Zuletzt hinzugefügt' },
@@ -59,16 +92,19 @@ const SORTS = [
 type Source = '' | 'mine' | 'friends';
 
 // Übersicht aller Playlists: Plus und Suche oben rechts, Filter als Chips, Sortierung und ein Raster mit drei Spalten.
+// Die Suche zeigt zusätzlich alle Playlists der Freunde, die noch nicht gespeichert sind.
 export function PlaylistLibrary({
   playlists,
   error,
   onOpen,
+  onSave,
   onCreate,
   onClose,
 }: {
   playlists: Playlist[] | null;
   error: string;
-  onOpen: (id: string) => void;
+  onOpen: (playlist: Playlist) => void;
+  onSave: (playlist: Playlist) => void;
   onCreate: () => void;
   onClose: () => void;
 }) {
@@ -78,6 +114,24 @@ export function PlaylistLibrary({
   const [source, setSource] = useState<Source>('');
   const [owner, setOwner] = useState(''); // ein bestimmter Freund
   const [sort, setSort] = useState(0);
+  const [found, setFound] = useState<Playlist[] | null>(null); // Playlists der Freunde, null = wird geladen
+  const [searchError, setSearchError] = useState('');
+
+  // Beim Tippen kurz warten. "playlists" ist dabei, damit eine gespeicherte Playlist aus den Vorschlägen verschwindet.
+  useEffect(() => {
+    if (!searching) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      const res = await searchFriendPlaylists(query);
+      if (!active) return;
+      setFound(res.data ?? []);
+      setSearchError(res.error);
+    }, 300);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [searching, query, playlists]);
 
   const tile = Math.floor((width - 2 * PADDING - (COLUMNS - 1) * GAP) / COLUMNS);
   const owners = useMemo(
@@ -103,6 +157,9 @@ export function PlaylistLibrary({
     if (SORTS[sort].key === 'size') list.sort((a, b) => b.episodes.length - a.episodes.length);
     return list;
   }, [playlists, query, source, owner, sort]);
+
+  const suggestions = (found ?? []).filter((p) => !playlists?.some((own) => own.id === p.id) && (!owner || p.owner === owner));
+  const showFriends = searching && source !== 'mine';
 
   const choose = (next: Source) => {
     setSource(next);
@@ -174,6 +231,7 @@ export function PlaylistLibrary({
           <LineIcon name="sort" size={18} />
           <Text style={styles.sortText}>{SORTS[sort].label}</Text>
         </Pressable>
+        {searching ? <Text style={styles.section}>Gespeichert und von mir</Text> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {!playlists && !error ? <ActivityIndicator color={colors.accent} /> : null}
         {playlists && shown.length === 0 ? (
@@ -183,29 +241,30 @@ export function PlaylistLibrary({
               : query.trim()
                 ? 'Keine passende Playlist gefunden.'
                 : source === 'friends'
-                  ? 'Noch keine Playlist von Freunden. Sie kommen per Telefonlawine zu dir.'
+                  ? 'Noch keine Playlist von Freunden gespeichert. Mit der Lupe findest du alle deiner Freunde.'
                   : 'Du hast noch keine eigene Playlist.'}
           </Text>
         ) : null}
         <View style={styles.grid}>
           {shown.map((p) => (
-            <Pressable
-              key={p.id}
-              style={({ pressed }) => [{ width: tile }, pressed && styles.pressed]}
-              onPress={() => onOpen(p.id)}
-              accessibilityRole="button"
-              accessibilityLabel={`${p.title}, ${p.mine ? '' : `von ${p.owner}, `}${episodeCountText(p.episodes.length)}`}
-            >
-              <PlaylistCover playlist={p} size={tile} />
-              <Text style={styles.name} numberOfLines={2}>
-                {p.title}
-              </Text>
-              <Text style={styles.sub} numberOfLines={1}>
-                {p.mine ? episodeCountText(p.episodes.length) : `Von ${p.owner}`}
-              </Text>
-            </Pressable>
+            <Tile key={p.id} playlist={p} size={tile} onPress={() => onOpen(p)} />
           ))}
         </View>
+        {showFriends ? (
+          <>
+            <Text style={styles.section}>Playlists deiner Freunde</Text>
+            {searchError ? <Text style={styles.error}>{searchError}</Text> : null}
+            {!found ? <ActivityIndicator color={colors.accent} /> : null}
+            {found && !searchError && suggestions.length === 0 ? (
+              <Text style={styles.empty}>{query.trim() ? 'Bei deinen Freunden wurde nichts Weiteres gefunden.' : 'Deine Freunde haben keine weiteren Playlists.'}</Text>
+            ) : null}
+            <View style={styles.grid}>
+              {suggestions.map((p) => (
+                <Tile key={p.id} playlist={p} size={tile} onPress={() => onOpen(p)} onSave={() => onSave(p)} />
+              ))}
+            </View>
+          </>
+        ) : null}
       </ScrollView>
     </View>
   );
@@ -232,6 +291,8 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP, rowGap: 18 },
   name: { fontSize: 14, lineHeight: 18, fontWeight: '600', marginTop: 8 },
   sub: { fontSize: 12, lineHeight: 16, color: colors.muted, marginTop: 1 },
+  section: { fontSize: 18, fontWeight: '800', marginTop: 4 },
+  save: { position: 'absolute', right: 6, width: 32, height: 32, borderRadius: 16, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
   empty: { fontSize: 15, color: colors.muted, textAlign: 'center', paddingVertical: 24 },
   error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
 });

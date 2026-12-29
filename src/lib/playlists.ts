@@ -1,6 +1,8 @@
-// Playlists: Folgen sammeln und per Telefonlawine verschicken (Funktionen in supabase/migrations/20261228220000_shared_playlists.sql und 20261229120000_playlist_description.sql).
-// Verschickte Playlists sind keine Kopien: Freunde sehen immer den aktuellen Stand, ändern kann sie nur der Besitzer.
+// Playlists: Folgen sammeln und per Telefonlawine verschicken (Funktionen in supabase/migrations/20261228220000_shared_playlists.sql,
+// 20261229120000_playlist_description.sql und 20261229150000_friend_playlists.sql).
+// Freunde sehen alle Playlists voneinander und können sie speichern. Das sind keine Kopien: Sie sehen immer den aktuellen Stand, ändern kann sie nur der Besitzer.
 
+import { byEpisodeNumber } from '@/lib/episodeOrder';
 import { isNetworkError } from '@/lib/offline';
 import { supabase } from '@/lib/supabase';
 
@@ -16,7 +18,7 @@ export type Playlist = {
   cover: string; // eigenes Coverbild als data-URI, '' = keins
   mine: boolean; // false = Playlist eines Freundes, nur ansehen
   owner: string; // Name des Besitzers
-  episodes: PlaylistEpisode[];
+  episodes: PlaylistEpisode[]; // nach Folgennummer sortiert
 };
 
 export const episodeCountText = (count: number) => (count === 1 ? '1 Folge' : `${count} Folgen`);
@@ -69,13 +71,24 @@ async function toPlaylists(rows: PlaylistRow[]): Promise<Playlist[]> {
     cover: coverCache.get(r.cover_key ?? '') ?? '',
     mine: r.mine,
     owner: r.owner_name || 'Unbekannt',
-    episodes: r.episodes.map((e) => ({ id: e.id, title: e.title ?? '', coverPath: e.cover_path })),
+    episodes: byEpisodeNumber(r.episodes).map((e) => ({ id: e.id, title: e.title ?? '', coverPath: e.cover_path })),
   }));
 }
 
 export async function fetchPlaylists(): Promise<{ data: Playlist[] | null; error: string }> {
   try {
     const { data, error } = await supabase.rpc('my_playlists');
+    if (error) return { data: null, error: explain(error.message) };
+    return { data: await toPlaylists((data ?? []) as PlaylistRow[]), error: '' };
+  } catch (e) {
+    return { data: null, error: explain(String(e)) };
+  }
+}
+
+// Playlists der Freunde, die noch nicht gespeichert sind (höchstens 30). Ohne Suchbegriff die neuesten.
+export async function searchFriendPlaylists(query: string): Promise<{ data: Playlist[] | null; error: string }> {
+  try {
+    const { data, error } = await supabase.rpc('search_friend_playlists', { p_query: query.trim() });
     if (error) return { data: null, error: explain(error.message) };
     return { data: await toPlaylists((data ?? []) as PlaylistRow[]), error: '' };
   } catch (e) {

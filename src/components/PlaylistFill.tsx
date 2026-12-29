@@ -16,7 +16,7 @@ export function PlaylistFill({ playlist, onDone }: { playlist: Playlist; onDone:
   const [included, setIncluded] = useState(() => new Set(playlist.episodes.map((e) => e.id)));
   const [error, setError] = useState('');
   const [finishing, setFinishing] = useState(false);
-  // Nacheinander speichern, damit die Folgen in der angetippten Reihenfolge in der Playlist stehen.
+  // Nacheinander speichern, damit schnelles An- und Abwählen in der richtigen Reihenfolge ankommt.
   const queue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
