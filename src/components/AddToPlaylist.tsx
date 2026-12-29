@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { PlaylistForm } from '@/components/PlaylistForm';
-import { CaseFileIcon, PlaylistCover } from '@/components/PlaylistParts';
+import { LineIcon } from '@/components/PlaylistLibrary';
+import { PlaylistCover } from '@/components/PlaylistParts';
 import { Text } from '@/components/Themed';
 import { episodeCountText, fetchPlaylists, setPlaylistEpisode, type Playlist } from '@/lib/playlists';
 import { colors } from '@/lib/theme';
 
-// Kleine Akte für die feste Kopfzeile der Folgenseite. Öffnet AddToPlaylist.
+// Blaues Listensymbol mit Plus für die feste Kopfzeile der Folgenseite. Öffnet AddToPlaylist.
 export function AddToPlaylistButton({ onPress }: { onPress: () => void }) {
   return (
     <Pressable
@@ -16,7 +17,7 @@ export function AddToPlaylistButton({ onPress }: { onPress: () => void }) {
       accessibilityRole="button"
       accessibilityLabel="Zu einer Playlist hinzufügen"
     >
-      <CaseFileIcon size={32} plus />
+      <LineIcon name="playlistAdd" size={28} color={colors.accent} />
     </Pressable>
   );
 }

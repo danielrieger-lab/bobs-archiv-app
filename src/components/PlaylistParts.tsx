@@ -9,16 +9,14 @@ import { colors } from '@/lib/theme';
 const FOLDER_BACK = '#C98A1B';
 const FOLDER_FRONT = '#F2B84B';
 const PAPER = '#F8FAFC';
-const INK = '#14121F';
 
-// Fallakte: gelbe Mappe mit Reiter und Papier, auf Wunsch mit Pluszeichen.
-export function CaseFileIcon({ size, plus = false }: { size: number; plus?: boolean }) {
+// Fallakte: gelbe Mappe mit Reiter und Papier.
+export function CaseFileIcon({ size }: { size: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 48 48">
       <Path d="M4 12 C4 10 5 9 7 9 H18 L22 14 H41 C43 14 44 15 44 17 V38 C44 40 43 41 41 41 H7 C5 41 4 40 4 38 Z" fill={FOLDER_BACK} />
       <Path d="M9 13 H37 V34 H9 Z" fill={PAPER} transform="rotate(-3 24 24)" />
       <Path d="M4 21 H44 V38 C44 40 43 41 41 41 H7 C5 41 4 40 4 38 Z" fill={FOLDER_FRONT} />
-      {plus ? <Path d="M24 25 V37 M18 31 H30" stroke={INK} strokeWidth={3.4} strokeLinecap="round" /> : null}
     </Svg>
   );
 }
