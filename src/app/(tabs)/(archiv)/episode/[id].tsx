@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { AddToPlaylist } from '@/components/AddToPlaylist';
+import { AddToPlaylist, AddToPlaylistButton } from '@/components/AddToPlaylist';
 import { RatingStars, IconToggle } from '@/components/RatingIcons';
 import { CharacterCard } from '@/components/CharacterCarousel';
 import { DropdownScrollView } from '@/components/CharacterInput';
@@ -279,6 +279,7 @@ export default function EpisodeDetail() {
   const [loadError, setLoadError] = useState('');
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveMessage, setSaveMessage] = useState('');
+  const [addingToPlaylist, setAddingToPlaylist] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [heldMarks, setHeldMarks] = useState<Patch | null>(null); // Charaktere, bevor eine Bewertungsart gewählt ist
   // Jede Eingabe wird automatisch gespeichert, einen Speichern-Knopf gibt es nicht.
@@ -760,7 +761,8 @@ export default function EpisodeDetail() {
 
   return (
     <View style={styles.screen}>
-    <Stack.Screen options={{ title: SAVE_TITLE[saveState] }} />
+    <Stack.Screen options={{ title: SAVE_TITLE[saveState], headerRight: () => <AddToPlaylistButton onPress={() => setAddingToPlaylist(true)} /> }} />
+    {addingToPlaylist && id ? <AddToPlaylist episodeId={id} episodeTitle={title} onClose={() => setAddingToPlaylist(false)} /> : null}
     {/* Kopf (Cover, Ratings) scrollt mit nach oben weg, die Reiter bleiben oben stehen. */}
     <DropdownScrollView
       style={styles.scroll}
@@ -777,11 +779,6 @@ export default function EpisodeDetail() {
         ) : (
           <View style={styles.cover} />
         )}
-        {id ? (
-          <View style={styles.playlistButton}>
-            <AddToPlaylist episodeId={id} episodeTitle={title} />
-          </View>
-        ) : null}
       </View>
       <View style={styles.ratingRow}>
         <View style={styles.ratingBox}>
@@ -1145,7 +1142,6 @@ const styles = StyleSheet.create({
   header: { alignItems: 'center', gap: 8, paddingTop: 8, paddingBottom: 10, paddingHorizontal: 16, backgroundColor: colors.background, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   metaLine: { color: colors.muted, fontSize: 14, textAlign: 'center' },
   cover: { width: 220, height: 220, borderRadius: 12, alignSelf: 'center', backgroundColor: colors.surfaceAlt },
-  playlistButton: { position: 'absolute', top: 0, left: 226 }, // rechts neben dem 220 breiten Titelbild
   ratingRow: { flexDirection: 'row', gap: 12, alignSelf: 'stretch' },
   ratingBox: { flex: 1, alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingVertical: 8, backgroundColor: colors.surface },
   ratingLabel: { color: colors.muted, fontSize: 12 },

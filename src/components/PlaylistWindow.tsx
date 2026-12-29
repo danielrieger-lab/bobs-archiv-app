@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Modal,
@@ -8,30 +7,25 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NewPhoneMessage } from '@/components/NewPhoneMessage';
 import { PlaylistFill } from '@/components/PlaylistFill';
 import { PlaylistForm } from '@/components/PlaylistForm';
+import { IconButton, LineIcon, PlaylistLibrary } from '@/components/PlaylistLibrary';
 import { PlaylistCover, PlaylistEpisodes } from '@/components/PlaylistParts';
 import { Text } from '@/components/Themed';
 import type { Friend } from '@/lib/friends';
 import { deletePlaylist, episodeCountText, fetchPlaylists, followPlaylist, setPlaylistEpisode, type Playlist, type PlaylistEpisode } from '@/lib/playlists';
 import { colors } from '@/lib/theme';
 
-const COLUMNS = 3;
-const GAP = 10;
-const SIDE = 12;
-const PADDING = 16;
-const MAX_WIDTH = 560;
-
-// Fenster "Playlists": Übersicht im Raster, neue Playlist anlegen, eine Playlist ansehen, befüllen, ändern, verschicken und löschen.
+// Seite "Playlists" (füllt den ganzen Bildschirm): Übersicht mit Suche und Filtern, neue Playlist anlegen, eine Playlist ansehen, befüllen, ändern, verschicken und löschen.
 // Playlists von Freunden lassen sich nur ansehen und aus der Übersicht nehmen.
 export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClose: () => void }) {
   const router = useRouter();
-  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
@@ -61,8 +55,7 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
   }, []);
 
   const open = playlists?.find((p) => p.id === openId) ?? null;
-  // 2 = Rahmen links und rechts
-  const tile = Math.floor((Math.min(width - 2 * SIDE, MAX_WIDTH) - 2 - 2 * PADDING - (COLUMNS - 1) * GAP) / COLUMNS);
+  const inList = !creating && !open;
 
   const toList = () => {
     setOpenId('');
@@ -117,16 +110,26 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={back}>
-      <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={[styles.sheet, open && filling && styles.sheetFull]}>
-          {open && filling ? (
-            <PlaylistFill playlist={open} onDone={doneFilling} />
-          ) : (
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-            {creating ? (
-              <>
-                <Text style={styles.title}>Neue Playlist</Text>
+    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={back}>
+      <KeyboardAvoidingView
+        style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        {/* Die Übersicht bleibt im Hintergrund bestehen, damit Suche, Filter und Scrollposition erhalten bleiben. */}
+        <View style={inList ? styles.fill : styles.hidden}>
+          <PlaylistLibrary playlists={playlists} error={error} onOpen={setOpenId} onCreate={() => setCreating(true)} onClose={onClose} />
+        </View>
+        {inList ? null : open && filling ? (
+          <PlaylistFill playlist={open} onDone={doneFilling} />
+        ) : (
+          <>
+            <View style={styles.bar}>
+              <IconButton name="back" label="Zurück" onPress={back} />
+              <Text style={styles.barTitle}>{creating ? 'Neue Playlist' : editing ? 'Playlist bearbeiten' : ''}</Text>
+              <View style={styles.barEnd} />
+            </View>
+            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+              {creating ? (
                 <PlaylistForm
                   onSaved={async (id) => {
                     // Gleich weiter zum Befüllen der neuen Playlist.
@@ -137,10 +140,7 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
                   }}
                   onCancel={() => setCreating(false)}
                 />
-              </>
-            ) : open && editing ? (
-              <>
-                <Text style={styles.title}>Playlist bearbeiten</Text>
+              ) : open && editing ? (
                 <PlaylistForm
                   playlist={open}
                   onSaved={() => {
@@ -149,117 +149,85 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
                   }}
                   onCancel={() => setEditing(false)}
                 />
-              </>
-            ) : open ? (
-              <>
-                <View style={styles.head}>
-                  <PlaylistCover playlist={open} size={110} />
-                  <View style={styles.headText}>
-                    <Text style={styles.headTitle}>{open.title}</Text>
-                    <Text style={styles.muted}>{episodeCountText(open.episodes.length)}</Text>
+              ) : open ? (
+                <>
+                  <View style={styles.cover}>
+                    <PlaylistCover playlist={open} size={220} />
+                  </View>
+                  <Text style={styles.headTitle}>{open.title}</Text>
+                  {open.description ? <Text style={styles.description}>{open.description}</Text> : null}
+                  <View style={styles.actions}>
+                    <Text style={styles.byline}>
+                      {open.mine ? 'Von dir' : `Von ${open.owner}`} · {episodeCountText(open.episodes.length)}
+                    </Text>
                     {open.mine ? (
                       <Pressable
+                        style={({ pressed }) => [styles.add, pressed && styles.pressed]}
+                        onPress={() => {
+                          setSentTo('');
+                          setError('');
+                          setFilling(true);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Folgen hinzufügen"
+                      >
+                        <LineIcon name="plus" color="#000000" />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                  {open.mine ? (
+                    <View style={styles.pills}>
+                      <Pressable
+                        style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
                         onPress={() => {
                           setSentTo('');
                           setEditing(true);
                         }}
-                        hitSlop={8}
                         accessibilityRole="button"
                       >
-                        <Text style={styles.link}>Bearbeiten</Text>
+                        <Text style={styles.pillText}>Bearbeiten</Text>
                       </Pressable>
-                    ) : (
-                      <Text style={styles.muted}>Von {open.owner}</Text>
-                    )}
-                  </View>
-                </View>
-                {sentTo ? <Text style={styles.success}>Deine Playlist an {sentTo} ist raus.</Text> : null}
-                {error ? <Text style={styles.error}>{error}</Text> : null}
-                {open.mine ? (
-                  <Pressable
-                    style={styles.button}
-                    onPress={() => {
-                      setSentTo('');
-                      setError('');
-                      setFilling(true);
+                      {open.episodes.length > 0 ? (
+                        <Pressable
+                          style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
+                          onPress={() => {
+                            setSentTo('');
+                            setSending(true);
+                          }}
+                          accessibilityRole="button"
+                        >
+                          <Text style={styles.pillText}>Per Telefonlawine verschicken</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : null}
+                  {sentTo ? <Text style={styles.success}>Deine Playlist an {sentTo} ist raus.</Text> : null}
+                  {error ? <Text style={styles.error}>{error}</Text> : null}
+                  {open.episodes.length === 0 ? (
+                    <Text style={styles.empty}>{open.mine ? 'Noch leer. Tippe auf das Plus, um Folgen hinzuzufügen.' : 'Diese Playlist ist noch leer.'}</Text>
+                  ) : null}
+                  <PlaylistEpisodes
+                    episodes={open.episodes}
+                    onOpen={(id) => {
+                      onClose();
+                      router.push(`/episode/${id}`);
                     }}
-                    accessibilityRole="button"
-                  >
-                    <Text style={styles.buttonText}>Folgen hinzufügen</Text>
+                    onRemove={
+                      open.mine
+                        ? (e) => {
+                            if (!busy) void removeEpisode(open, e);
+                          }
+                        : undefined
+                    }
+                  />
+                  <Pressable onPress={() => (open.mine ? confirmDelete(open) : void unfollow(open))} disabled={busy} accessibilityRole="button">
+                    <Text style={styles.delete}>{open.mine ? 'Playlist löschen' : 'Aus meinen Playlists entfernen'}</Text>
                   </Pressable>
-                ) : null}
-                {open.mine && open.episodes.length > 0 ? (
-                  <Pressable
-                    style={[styles.button, styles.secondary]}
-                    onPress={() => {
-                      setSentTo('');
-                      setSending(true);
-                    }}
-                    accessibilityRole="button"
-                  >
-                    <Text style={styles.buttonText}>Per Telefonlawine verschicken</Text>
-                  </Pressable>
-                ) : null}
-                <PlaylistEpisodes
-                  episodes={open.episodes}
-                  onOpen={(id) => {
-                    onClose();
-                    router.push(`/episode/${id}`);
-                  }}
-                  onRemove={
-                    open.mine
-                      ? (e) => {
-                          if (!busy) void removeEpisode(open, e);
-                        }
-                      : undefined
-                  }
-                />
-                <Pressable onPress={() => (open.mine ? confirmDelete(open) : void unfollow(open))} disabled={busy} accessibilityRole="button">
-                  <Text style={styles.delete}>{open.mine ? 'Playlist löschen' : 'Aus meinen Playlists entfernen'}</Text>
-                </Pressable>
-                <Pressable onPress={toList} accessibilityRole="button">
-                  <Text style={styles.close}>Zurück</Text>
-                </Pressable>
-              </>
-            ) : (
-              <>
-                <Text style={styles.title}>Playlists</Text>
-                <Pressable style={styles.button} onPress={() => setCreating(true)} accessibilityRole="button">
-                  <Text style={styles.buttonText}>Neue Playlist</Text>
-                </Pressable>
-                {error ? <Text style={styles.error}>{error}</Text> : null}
-                {!playlists && !error ? <ActivityIndicator color={colors.accent} /> : null}
-                {playlists?.length === 0 ? <Text style={[styles.muted, styles.center]}>Du hast noch keine Playlist.</Text> : null}
-                <View style={styles.grid}>
-                  {(playlists ?? []).map((p) => (
-                    <Pressable
-                      key={p.id}
-                      style={({ pressed }) => [{ width: tile }, pressed && styles.pressed]}
-                      onPress={() => setOpenId(p.id)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${p.title}, ${episodeCountText(p.episodes.length)}`}
-                    >
-                      <PlaylistCover playlist={p} size={tile} />
-                      <Text style={styles.tileTitle} numberOfLines={2}>
-                        {p.title}
-                      </Text>
-                      <Text style={styles.tileCount}>{episodeCountText(p.episodes.length)}</Text>
-                      {p.mine ? null : (
-                        <Text style={styles.tileCount} numberOfLines={1}>
-                          Von {p.owner}
-                        </Text>
-                      )}
-                    </Pressable>
-                  ))}
-                </View>
-                <Pressable onPress={onClose} accessibilityRole="button">
-                  <Text style={styles.close}>Schließen</Text>
-                </Pressable>
-              </>
-            )}
-          </ScrollView>
-          )}
-        </View>
+                </>
+              ) : null}
+            </ScrollView>
+          </>
+        )}
       </KeyboardAvoidingView>
       {/* Liegt innerhalb des ersten Fensters, weil iOS zwei Fenster nur verschachtelt gleichzeitig zeigt. */}
       {sending && open ? (
@@ -278,26 +246,25 @@ export function PlaylistWindow({ friends, onClose }: { friends: Friend[]; onClos
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center', paddingHorizontal: SIDE, paddingVertical: 16 },
-  sheet: { width: '100%', maxWidth: MAX_WIDTH, maxHeight: '88%', backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border },
-  sheetFull: { height: '88%' },
-  content: { padding: PADDING, gap: 12 },
-  title: { fontSize: 20, fontWeight: '800', textAlign: 'center' },
-  button: { backgroundColor: colors.accent, borderWidth: 1, borderColor: colors.accent, borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
-  secondary: { backgroundColor: colors.surfaceAlt, borderColor: colors.borderStrong },
-  buttonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP, rowGap: 14 },
+  screen: { flex: 1, backgroundColor: colors.background },
+  fill: { flex: 1 },
+  hidden: { display: 'none' },
+  bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, minHeight: 52 },
+  barTitle: { flex: 1, fontSize: 17, fontWeight: '700', textAlign: 'center' },
+  barEnd: { width: 44 },
+  content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 40, gap: 12 },
+  cover: { alignItems: 'center', paddingBottom: 6 },
+  headTitle: { fontSize: 24, lineHeight: 30, fontWeight: '800' },
+  description: { fontSize: 14, lineHeight: 20, color: colors.textSoft },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  byline: { flex: 1, fontSize: 14, color: colors.muted },
+  add: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  pill: { borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  pillText: { fontSize: 14, fontWeight: '600' },
   pressed: { opacity: 0.6 },
-  tileTitle: { fontSize: 14, lineHeight: 18, fontWeight: '600', marginTop: 6 },
-  tileCount: { fontSize: 12, color: colors.muted },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  headText: { flex: 1, gap: 4 },
-  headTitle: { fontSize: 20, fontWeight: '800' },
-  muted: { fontSize: 14, color: colors.muted },
-  center: { textAlign: 'center' },
+  empty: { fontSize: 15, color: colors.muted, textAlign: 'center', paddingVertical: 16 },
   success: { backgroundColor: colors.successBg, color: colors.successText, padding: 10, borderRadius: 8, fontSize: 15, overflow: 'hidden' },
   error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
-  delete: { color: colors.danger, fontSize: 15, fontWeight: '600', textAlign: 'center', paddingVertical: 4 },
-  link: { color: colors.accentText, fontSize: 15, fontWeight: '600' },
-  close: { color: colors.accentText, fontSize: 15, fontWeight: '600', textAlign: 'center', paddingVertical: 4 },
+  delete: { color: colors.danger, fontSize: 15, fontWeight: '600', textAlign: 'center', paddingVertical: 12 },
 });

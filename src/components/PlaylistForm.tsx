@@ -3,12 +3,12 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Text, TextInput } from '@/components/Themed';
 import { pickCover } from '@/lib/pickCover';
-import { createPlaylist, PLAYLIST_TITLE_MAX_LENGTH, updatePlaylist, type Playlist } from '@/lib/playlists';
+import { createPlaylist, PLAYLIST_DESCRIPTION_MAX_LENGTH, PLAYLIST_TITLE_MAX_LENGTH, updatePlaylist, type Playlist } from '@/lib/playlists';
 import { colors } from '@/lib/theme';
 
 const PREFIX = 'data:image/jpeg;base64,';
 
-// Titel und auf Wunsch ein Coverbild: für eine neue Playlist (mit episodeId kommt die Folge gleich hinein)
+// Titel und auf Wunsch Beschreibung und Coverbild: für eine neue Playlist (mit episodeId kommt die Folge gleich hinein)
 // oder zum Ändern einer vorhandenen (playlist).
 export function PlaylistForm({
   playlist,
@@ -22,6 +22,7 @@ export function PlaylistForm({
   onCancel: () => void;
 }) {
   const [title, setTitle] = useState(playlist?.title ?? '');
+  const [description, setDescription] = useState(playlist?.description ?? '');
   const [cover, setCover] = useState(playlist?.cover ?? ''); // data-URI
   const [picking, setPicking] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -48,8 +49,8 @@ export function PlaylistForm({
     setError('');
     const base64 = cover.replace(PREFIX, '');
     const res = playlist
-      ? await updatePlaylist(playlist.id, title, cover === playlist.cover ? null : base64)
-      : await createPlaylist(title, base64, episodeId);
+      ? await updatePlaylist(playlist.id, title, description, cover === playlist.cover ? null : base64)
+      : await createPlaylist(title, description, base64, episodeId);
     setSaving(false);
     if (res.error) setError(res.error);
     else onSaved(res.id);
@@ -66,6 +67,16 @@ export function PlaylistForm({
         maxLength={PLAYLIST_TITLE_MAX_LENGTH}
         returnKeyType="done"
         accessibilityLabel="Titel der Playlist"
+      />
+      <Text style={styles.label}>Beschreibung (optional)</Text>
+      <TextInput
+        style={[styles.input, styles.description]}
+        value={description}
+        onChangeText={setDescription}
+        placeholder="Worum geht es in dieser Playlist?"
+        maxLength={PLAYLIST_DESCRIPTION_MAX_LENGTH}
+        multiline
+        accessibilityLabel="Beschreibung der Playlist"
       />
       <Text style={styles.label}>Coverbild (optional)</Text>
       <View style={styles.coverRow}>
@@ -97,6 +108,7 @@ export function PlaylistForm({
 const styles = StyleSheet.create({
   label: { fontSize: 14, fontWeight: '600', color: colors.textSoft },
   input: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, borderRadius: 10, padding: 10, fontSize: 16 },
+  description: { minHeight: 80, textAlignVertical: 'top' },
   coverRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   cover: { width: 96, height: 96, borderRadius: 8, backgroundColor: colors.surfaceAlt },
   coverActions: { flex: 1, gap: 6 },

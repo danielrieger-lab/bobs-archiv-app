@@ -62,6 +62,7 @@ export function ReceivedPlaylist({
                     <Text style={styles.muted}>Von {sender}</Text>
                   </View>
                 </View>
+                {playlist.description ? <Text style={styles.description}>{playlist.description}</Text> : null}
                 {saved ? (
                   <Text style={styles.success}>Liegt in deinen Playlists.</Text>
                 ) : (
@@ -92,6 +93,7 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   headText: { flex: 1, gap: 4 },
   title: { fontSize: 20, fontWeight: '800' },
+  description: { fontSize: 14, lineHeight: 20, color: colors.textSoft },
   muted: { fontSize: 14, color: colors.muted },
   button: { backgroundColor: colors.accent, borderRadius: 10, paddingVertical: 13, alignItems: 'center' },
   buttonText: { color: '#fff', fontSize: 16, fontWeight: '700' },

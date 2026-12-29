@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { PlaylistForm } from '@/components/PlaylistForm';
@@ -7,9 +7,22 @@ import { Text } from '@/components/Themed';
 import { episodeCountText, fetchPlaylists, setPlaylistEpisode, type Playlist } from '@/lib/playlists';
 import { colors } from '@/lib/theme';
 
-// Kleine Akte neben dem Titelbild. Öffnet ein Fenster, in dem man die Folge in Playlists legt oder wieder herausnimmt.
-export function AddToPlaylist({ episodeId, episodeTitle }: { episodeId: string; episodeTitle: string }) {
-  const [visible, setVisible] = useState(false);
+// Kleine Akte für die feste Kopfzeile der Folgenseite. Öffnet AddToPlaylist.
+export function AddToPlaylistButton({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.icon, pressed && styles.pressed]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Zu einer Playlist hinzufügen"
+    >
+      <CaseFileIcon size={32} plus />
+    </Pressable>
+  );
+}
+
+// Fenster, in dem man die Folge in Playlists legt oder wieder herausnimmt. Gehört in die Seite, nicht in die Kopfzeile.
+export function AddToPlaylist({ episodeId, episodeTitle, onClose }: { episodeId: string; episodeTitle: string; onClose: () => void }) {
   const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState('');
@@ -21,10 +34,17 @@ export function AddToPlaylist({ episodeId, episodeTitle }: { episodeId: string; 
     setError(res.error);
   };
 
-  const close = () => {
-    setVisible(false);
-    setCreating(false);
-  };
+  useEffect(() => {
+    let active = true;
+    fetchPlaylists().then((res) => {
+      if (!active) return;
+      if (res.data) setPlaylists(res.data.filter((p) => p.mine));
+      setError(res.error);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const toggle = async (playlist: Playlist, on: boolean) => {
     if (busyId) return;
@@ -36,89 +56,75 @@ export function AddToPlaylist({ episodeId, episodeTitle }: { episodeId: string; 
   };
 
   return (
-    <>
-      <Pressable
-        style={({ pressed }) => [styles.icon, pressed && styles.pressed]}
-        onPress={() => {
-          setVisible(true);
-          setError('');
-          void load();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel="Zu einer Playlist hinzufügen"
-      >
-        <CaseFileIcon size={36} plus />
-      </Pressable>
-      <Modal visible={visible} transparent animationType="fade" onRequestClose={() => (creating ? setCreating(false) : close())}>
-        <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View style={styles.sheet}>
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-              <Text style={styles.title}>{creating ? 'Neue Playlist' : 'Zu Playlist hinzufügen'}</Text>
-              <Text style={styles.episode} numberOfLines={2}>
-                {episodeTitle}
-              </Text>
-              {creating ? (
-                <PlaylistForm
-                  episodeId={episodeId}
-                  onSaved={() => {
-                    setCreating(false);
-                    void load();
-                  }}
-                  onCancel={() => setCreating(false)}
-                />
-              ) : (
-                <>
-                  {error ? <Text style={styles.error}>{error}</Text> : null}
-                  {!playlists && !error ? <ActivityIndicator color={colors.accent} /> : null}
-                  {playlists?.length === 0 ? <Text style={styles.muted}>Du hast noch keine Playlist.</Text> : null}
-                  {(playlists ?? []).map((p) => {
-                    const included = p.episodes.some((e) => e.id === episodeId);
-                    return (
-                      <Pressable
-                        key={p.id}
-                        style={[styles.row, included && styles.rowOn]}
-                        onPress={() => void toggle(p, !included)}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: included, busy: busyId === p.id }}
-                        accessibilityLabel={p.title}
-                      >
-                        <PlaylistCover playlist={p} size={48} />
-                        <View style={styles.rowText}>
-                          <Text style={styles.rowTitle} numberOfLines={2}>
-                            {p.title}
-                          </Text>
-                          <Text style={styles.count}>{episodeCountText(p.episodes.length)}</Text>
-                        </View>
-                        {busyId === p.id ? (
-                          <ActivityIndicator color={colors.accent} />
-                        ) : (
-                          <Svg width={26} height={26} viewBox="0 0 26 26">
-                            <Path
-                              d={included ? 'M5 13.5 L11 19 L21 7.5' : 'M13 5 V21 M5 13 H21'}
-                              stroke={included ? colors.success : colors.muted}
-                              strokeWidth={3}
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              fill="none"
-                            />
-                          </Svg>
-                        )}
-                      </Pressable>
-                    );
-                  })}
-                  <Pressable style={styles.button} onPress={() => setCreating(true)} accessibilityRole="button">
-                    <Text style={styles.buttonText}>Neue Playlist</Text>
-                  </Pressable>
-                  <Pressable onPress={close} accessibilityRole="button">
-                    <Text style={styles.close}>Fertig</Text>
-                  </Pressable>
-                </>
-              )}
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-    </>
+    <Modal visible transparent animationType="fade" onRequestClose={() => (creating ? setCreating(false) : onClose())}>
+      <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.sheet}>
+          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            <Text style={styles.title}>{creating ? 'Neue Playlist' : 'Zu Playlist hinzufügen'}</Text>
+            <Text style={styles.episode} numberOfLines={2}>
+              {episodeTitle}
+            </Text>
+            {creating ? (
+              <PlaylistForm
+                episodeId={episodeId}
+                onSaved={() => {
+                  setCreating(false);
+                  void load();
+                }}
+                onCancel={() => setCreating(false)}
+              />
+            ) : (
+              <>
+                {error ? <Text style={styles.error}>{error}</Text> : null}
+                {!playlists && !error ? <ActivityIndicator color={colors.accent} /> : null}
+                {playlists?.length === 0 ? <Text style={styles.muted}>Du hast noch keine Playlist.</Text> : null}
+                {(playlists ?? []).map((p) => {
+                  const included = p.episodes.some((e) => e.id === episodeId);
+                  return (
+                    <Pressable
+                      key={p.id}
+                      style={[styles.row, included && styles.rowOn]}
+                      onPress={() => void toggle(p, !included)}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: included, busy: busyId === p.id }}
+                      accessibilityLabel={p.title}
+                    >
+                      <PlaylistCover playlist={p} size={48} />
+                      <View style={styles.rowText}>
+                        <Text style={styles.rowTitle} numberOfLines={2}>
+                          {p.title}
+                        </Text>
+                        <Text style={styles.count}>{episodeCountText(p.episodes.length)}</Text>
+                      </View>
+                      {busyId === p.id ? (
+                        <ActivityIndicator color={colors.accent} />
+                      ) : (
+                        <Svg width={26} height={26} viewBox="0 0 26 26">
+                          <Path
+                            d={included ? 'M5 13.5 L11 19 L21 7.5' : 'M13 5 V21 M5 13 H21'}
+                            stroke={included ? colors.success : colors.muted}
+                            strokeWidth={3}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            fill="none"
+                          />
+                        </Svg>
+                      )}
+                    </Pressable>
+                  );
+                })}
+                <Pressable style={styles.button} onPress={() => setCreating(true)} accessibilityRole="button">
+                  <Text style={styles.buttonText}>Neue Playlist</Text>
+                </Pressable>
+                <Pressable onPress={onClose} accessibilityRole="button">
+                  <Text style={styles.close}>Fertig</Text>
+                </Pressable>
+              </>
+            )}
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }
 

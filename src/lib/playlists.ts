@@ -1,16 +1,18 @@
-// Playlists: Folgen sammeln und per Telefonlawine verschicken (Funktionen in supabase/migrations/20261228220000_shared_playlists.sql).
+// Playlists: Folgen sammeln und per Telefonlawine verschicken (Funktionen in supabase/migrations/20261228220000_shared_playlists.sql und 20261229120000_playlist_description.sql).
 // Verschickte Playlists sind keine Kopien: Freunde sehen immer den aktuellen Stand, ändern kann sie nur der Besitzer.
 
 import { isNetworkError } from '@/lib/offline';
 import { supabase } from '@/lib/supabase';
 
 export const PLAYLIST_TITLE_MAX_LENGTH = 60;
+export const PLAYLIST_DESCRIPTION_MAX_LENGTH = 300;
 
 export type PlaylistEpisode = { id: string; title: string; coverPath: string | null };
 
 export type Playlist = {
   id: string;
   title: string;
+  description: string; // '' = keine
   cover: string; // eigenes Coverbild als data-URI, '' = keins
   mine: boolean; // false = Playlist eines Freundes, nur ansehen
   owner: string; // Name des Besitzers
@@ -27,6 +29,7 @@ function explain(message: string): string {
 
 const REASONS: Record<string, string> = {
   title: `Gib einen Titel mit höchstens ${PLAYLIST_TITLE_MAX_LENGTH} Zeichen ein.`,
+  description: `Die Beschreibung darf höchstens ${PLAYLIST_DESCRIPTION_MAX_LENGTH} Zeichen haben.`,
   cover: 'Das Coverbild ist zu groß. Wähle bitte ein anderes.',
   no_episode: 'Diese Folge gibt es nicht mehr.',
   too_many: 'Du hast schon 200 Playlists. Lösche zuerst eine.',
@@ -43,6 +46,7 @@ const coverCache = new Map<string, string>();
 type PlaylistRow = {
   id: string;
   title: string;
+  description?: string;
   cover_key: string | null;
   mine: boolean;
   owner_name: string | null;
@@ -61,6 +65,7 @@ async function toPlaylists(rows: PlaylistRow[]): Promise<Playlist[]> {
   return rows.map((r) => ({
     id: r.id,
     title: r.title,
+    description: r.description ?? '',
     cover: coverCache.get(r.cover_key ?? '') ?? '',
     mine: r.mine,
     owner: r.owner_name || 'Unbekannt',
@@ -106,11 +111,11 @@ async function call(name: string, args: Record<string, unknown>): Promise<Playli
 }
 
 // cover: Base64 ohne Vorspann, '' = keins. episodeId: erste Folge, falls schon bekannt.
-export const createPlaylist = (title: string, cover: string, episodeId?: string) =>
-  call('create_playlist', { p_title: title.trim(), p_cover: cover || null, p_episode_id: episodeId ?? null });
+export const createPlaylist = (title: string, description: string, cover: string, episodeId?: string) =>
+  call('create_playlist', { p_title: title.trim(), p_description: description.trim(), p_cover: cover || null, p_episode_id: episodeId ?? null });
 // cover: null = Bild behalten, '' = Bild entfernen, sonst neues Bild (Base64).
-export const updatePlaylist = (id: string, title: string, cover: string | null) =>
-  call('update_playlist', { p_id: id, p_title: title.trim(), p_cover: cover });
+export const updatePlaylist = (id: string, title: string, description: string, cover: string | null) =>
+  call('update_playlist', { p_id: id, p_title: title.trim(), p_description: description.trim(), p_cover: cover });
 export const setPlaylistEpisode = (id: string, episodeId: string, on: boolean) =>
   call('set_playlist_episode', { p_id: id, p_episode_id: episodeId, p_on: on });
 export const sendPlaylist = (friendId: string, id: string, body: string) =>
