@@ -6,8 +6,8 @@ import { coverUrl } from '@/lib/covers';
 import type { Playlist, PlaylistEpisode } from '@/lib/playlists';
 import { colors } from '@/lib/theme';
 
-const FOLDER_BACK = '#C98A1B';
-const FOLDER_FRONT = '#F2B84B';
+export const FOLDER_BACK = '#C98A1B';
+export const FOLDER_FRONT = '#F2B84B';
 const PAPER = '#F8FAFC';
 
 // Fallakte: gelbe Mappe mit Reiter und Papier.
