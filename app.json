@@ -44,6 +44,14 @@
           "microphonePermission": false
         }
       ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Damit du ein eigenes Coverbild für eine Playlist auswählen kannst.",
+          "savePhotosPermission": "Damit du dein Wrapped als Bilder in deinen Fotos speichern kannst.",
+          "granularPermissions": ["photo"]
+        }
+      ],
       "@react-native-community/datetimepicker"
     ],
     "experiments": {

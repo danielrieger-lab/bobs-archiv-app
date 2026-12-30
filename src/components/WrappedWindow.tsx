@@ -1,16 +1,18 @@
 import { Image } from 'expo-image';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Alert, Linking, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FLAP, FolderBack, FolderFront, INK, Photo, Sheet, Stamp, STAMP_RED } from '@/components/CaseFile';
 import { CharacterPortrait } from '@/components/CharacterCarousel';
 import { LineIcon } from '@/components/PlaylistLibrary';
 import { FOLDER_FRONT } from '@/components/PlaylistParts';
 import { cardSize, ProfileCard } from '@/components/ProfileCard';
+import { EXPORT_HEIGHT, EXPORT_WIDTH, ImageGateContext, SheetExport } from '@/components/SheetExport';
 import { Text } from '@/components/Themed';
 import { coverUrl } from '@/lib/covers';
 import type { Row } from '@/lib/offline';
 import type { Profile, Summaries } from '@/lib/profile';
+import { askToSaveImages } from '@/lib/saveImages';
 import { colors } from '@/lib/theme';
 import { buildWrapped, WRAPPED_YEAR, type Named, type Wrapped } from '@/lib/wrapped';
 import { loadWrappedExtras, type WrappedExtras } from '@/lib/wrappedData';
@@ -37,7 +39,19 @@ function duration(ms: number): { value: string; hint: string } {
 }
 
 function Cover({ path, size }: { path: string | null; size: number }) {
-  return <Image source={{ uri: coverUrl(path) }} style={{ width: size, height: size, borderRadius: size * 0.06, backgroundColor: '#18181A' }} contentFit="cover" />;
+  const uri = coverUrl(path);
+  const gate = useContext(ImageGateContext); // nur beim Export
+  useEffect(() => {
+    if (uri) gate?.add();
+  }, [gate, uri]);
+  return (
+    <Image
+      source={{ uri }}
+      style={{ width: size, height: size, borderRadius: size * 0.06, backgroundColor: '#18181A' }}
+      contentFit="cover"
+      onLoadEnd={() => gate?.done()}
+    />
+  );
 }
 
 function Bars({ items, theme, unit }: { items: Named[]; theme: Theme; unit: (n: number) => string }) {
@@ -266,6 +280,18 @@ function buildCards(w: Wrapped, extras: WrappedExtras, profile: Profile | null, 
   return cards;
 }
 
+function SheetContent({ card, number, bottom, hint }: { card: Card; number: number; bottom: number; hint?: string }) {
+  const theme = THEMES[number % THEMES.length];
+  return (
+    <View style={[styles.card, { paddingBottom: bottom }]}>
+      <Text style={styles.heading}>{card.heading}</Text>
+      <View style={styles.rule} />
+      <View style={styles.body}>{card.body(theme)}</View>
+      {hint ? <Text style={[styles.small, { color: theme.soft }]}>{hint}</Text> : null}
+    </View>
+  );
+}
+
 type Props = { episodes: Row[]; ratings: Record<string, Row>; summaries: Summaries; profile: Profile | null; onClose: () => void };
 
 // Jahresrückblick als Fallakte: Jede Karte ist ein Blatt, das aus der Mappe am unteren Rand gezogen wird.
@@ -275,6 +301,7 @@ export function WrappedWindow({ episodes: catalog, ratings, summaries, profile, 
   const insets = useSafeAreaInsets();
   const [extras, setExtras] = useState<WrappedExtras | null>(null);
   const [index, setIndex] = useState(0);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -295,6 +322,26 @@ export function WrappedWindow({ episodes: catalog, ratings, summaries, profile, 
   const flap = FLAP + insets.bottom;
   const status = !extras ? 'Akte wird geöffnet …' : cards.length === 0 ? 'Akte leer' : `Blatt ${index + 1} von ${cards.length}`;
 
+  const startExport = async () => {
+    const allowed = await askToSaveImages().catch(() => false);
+    if (allowed) {
+      setExporting(true);
+      return;
+    }
+    Alert.alert('Kein Zugriff auf Fotos', 'Erlaube der App in den Einstellungen, Fotos hinzuzufügen. Dann kannst du deine Fallakte speichern.', [
+      { text: 'Abbrechen', style: 'cancel' },
+      { text: 'Einstellungen', onPress: () => void Linking.openSettings() },
+    ]);
+  };
+  const finishExport = useCallback((saved: number, total: number) => {
+    setExporting(false);
+    if (saved === total) Alert.alert('Gespeichert', `Alle ${total} Blätter liegen als Bilder in deiner Fotos-App.`);
+    else if (saved > 0) Alert.alert('Nicht alles gespeichert', `Nur ${saved} von ${total} Bildern liegen in deiner Fotos-App. Vielleicht ist der Speicher voll.`);
+    else Alert.alert('Nicht gespeichert', 'Die Bilder konnten nicht gespeichert werden. Versuche es noch einmal.');
+  }, []);
+  const label = `Fallakte ${WRAPPED_YEAR}`;
+  const last = cards.length > 0 && index === cards.length - 1;
+
   const go = (step: 1 | -1) => {
     const next = index + step;
     if (next < 0) return;
@@ -306,7 +353,7 @@ export function WrappedWindow({ episodes: catalog, ratings, summaries, profile, 
   };
 
   return (
-    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={() => (exporting ? setExporting(false) : onClose())}>
       <View style={[styles.screen, { paddingTop: insets.top }]}>
         <View style={styles.top}>
           <View style={styles.progress}>
@@ -324,19 +371,18 @@ export function WrappedWindow({ episodes: catalog, ratings, summaries, profile, 
           <View style={styles.stack}>
             {cards.map((card, i) => {
               if (Math.abs(i - index) > 1) return null;
-              const theme = THEMES[i % THEMES.length];
               return (
                 <Sheet key={card.key} number={i} out={i <= index} enter={i === 0} current={i === index} travel={height}>
-                  <View style={[styles.card, { paddingBottom: flap - 8 }]}>
-                    <Text style={styles.heading}>{card.heading}</Text>
-                    <View style={styles.rule} />
-                    <View style={styles.body}>{card.body(theme)}</View>
-                    {i === 0 && extras && !extras.complete ? (
-                      <Text style={[styles.small, { color: theme.soft }]}>
-                        Deine Freunde und deine Serie fehlen, weil sie gerade nicht geladen werden konnten.
-                      </Text>
-                    ) : null}
-                  </View>
+                  <SheetContent
+                    card={card}
+                    number={i}
+                    bottom={flap - 8}
+                    hint={
+                      i === 0 && extras && !extras.complete
+                        ? 'Deine Freunde und deine Serie fehlen, weil sie gerade nicht geladen werden konnten.'
+                        : undefined
+                    }
+                  />
                 </Sheet>
               );
             })}
@@ -349,7 +395,7 @@ export function WrappedWindow({ episodes: catalog, ratings, summaries, profile, 
               </Text>
             </View>
           ) : null}
-          <FolderFront width={width} bottom={insets.bottom} label={`Fallakte ${WRAPPED_YEAR}`} detail={status} />
+          <FolderFront width={width} bottom={insets.bottom} label={label} detail={last ? '' : status} />
           {cards.length > 0 ? (
             <View style={styles.touch}>
               <Pressable style={styles.touchBack} onPress={() => go(-1)} accessibilityRole="button" accessibilityLabel="Vorheriges Blatt" />
@@ -357,11 +403,32 @@ export function WrappedWindow({ episodes: catalog, ratings, summaries, profile, 
                 style={styles.touchNext}
                 onPress={() => go(1)}
                 accessibilityRole="button"
-                accessibilityLabel={index === cards.length - 1 ? 'Akte schließen' : 'Nächstes Blatt'}
+                accessibilityLabel={last ? 'Akte schließen' : 'Nächstes Blatt'}
               />
             </View>
           ) : null}
+          {last ? (
+            <Pressable
+              style={({ pressed }) => [styles.save, { bottom: insets.bottom + 8 }, pressed && styles.pressed]}
+              onPress={() => void startExport()}
+              accessibilityRole="button"
+              accessibilityLabel="Alle Blätter als Bilder speichern"
+            >
+              <Text style={styles.saveText}>Als Bilder speichern</Text>
+            </Pressable>
+          ) : null}
         </View>
+        {exporting && wrapped && extras ? (
+          <SheetExport
+            sheets={buildCards(wrapped, extras, profile, EXPORT_WIDTH, EXPORT_HEIGHT * 0.32).map((card, i) => ({
+              key: card.key,
+              content: <SheetContent card={card} number={i} bottom={FLAP - 8} />,
+            }))}
+            label={label}
+            onDone={finishExport}
+            onCancel={() => setExporting(false)}
+          />
+        ) : null}
       </View>
     </Modal>
   );
@@ -383,6 +450,9 @@ const styles = StyleSheet.create({
   touch: { ...StyleSheet.absoluteFill, flexDirection: 'row', elevation: 20 },
   touchBack: { flex: 1 },
   touchNext: { flex: 2 },
+  save: { position: 'absolute', right: 14, elevation: 21, backgroundColor: INK, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 },
+  saveText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  pressed: { opacity: 0.6 },
   close: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   huge: { fontSize: 76, lineHeight: 88, fontWeight: '800', textAlign: 'center' },
   large: { fontSize: 28, lineHeight: 34, fontWeight: '800', textAlign: 'center' },
