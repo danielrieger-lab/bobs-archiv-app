@@ -9,7 +9,9 @@ import { ProfileCard } from '@/components/ProfileCard';
 import { ProfileEditModal } from '@/components/ProfileEditModal';
 import { Badge, Collapsible, FolderTab, Tile } from '@/components/ProfileSections';
 import { CharacterPortrait } from '@/components/CharacterCarousel';
+import { WrappedTile } from '@/components/WrappedTile';
 import { coverUrl } from '@/lib/covers';
+import { todayIso } from '@/lib/dates';
 import {
   fetchEpisodes,
   fetchMyRatings,
@@ -32,6 +34,7 @@ import {
   type Summaries,
 } from '@/lib/profile';
 import { buildPlays, computeStats, formatDurationLong, hasGeneralRating, isHeard, type Play } from '@/lib/stats';
+import { wrappedVisible } from '@/lib/wrapped';
 
 const NO_CONNECTION = 'Keine Verbindung zum Server. Prüfe dein Internet und versuche es erneut.';
 
@@ -247,6 +250,10 @@ export default function ProfilScreen() {
         </View>
       )}
       {profile && profileError ? <Text style={styles.error}>{profileError}</Text> : null}
+
+      {wrappedVisible(todayIso()) && episodes.length > 0 ? (
+        <WrappedTile episodes={episodes} ratings={ratings} summaries={summaries} profile={profile} />
+      ) : null}
 
       {/* Bewertet je Kategorie (Kreis), gesamte Hörzeit und gehörte Folgen je Kategorie */}
       <View style={styles.overview}>
