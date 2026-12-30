@@ -10,6 +10,11 @@ jobs:
   build:
     runs-on: macos-latest
     timeout-minutes: 60
+    env:
+      # React Native uebersetzt C, C++ und Objective-C damit ueber ccache (siehe Podfile-Vorlage von Expo).
+      USE_CCACHE: '1'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
     steps:
       - uses: actions/checkout@v4
 
@@ -27,6 +32,40 @@ jobs:
 
       - name: Install JS dependencies
         run: npm ci
+
+      # Expo sucht waehrend des Builds native Module und bricht nach 5 Sekunden ab. Auf ausgelasteten GitHub-Rechnern reicht
+      # das nicht immer (https://github.com/expo/expo/issues/54576). Entfernen, sobald Expo das Limit selbst erhoeht.
+      - name: Raise Expo module scan timeout
+        run: |
+          FILE=node_modules/expo-modules-autolinking/build/platforms/apple/moduleScanner.js
+          perl -pi -e 's/timeout: 5000\b/timeout: 60000/' "$FILE"
+          grep -n "timeout: 60000" "$FILE" || echo "::warning::Zeitlimit nicht gefunden, Expo hat die Stelle geaendert. Schritt pruefen."
+
+      # Zwischenspeicher aus frueheren Builds. GitHub loescht sie nach 7 Tagen ohne Nutzung, dann dauert ein Build wieder laenger.
+      - name: Restore/save CocoaPods downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: pods-${{ runner.os }}-
+
+      - name: Restore/save compiled native code
+        uses: actions/cache@v4
+        with:
+          path: ~/ccache
+          key: ccache-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ runner.os }}-
+
+      - name: Set up ccache
+        run: |
+          command -v ccache || brew install ccache
+          # Dieselbe Datei, die auch React Native beim Uebersetzen benutzt.
+          CCACHE_CONFIGPATH="$PWD/node_modules/react-native/scripts/xcode/ccache.conf"
+          test -f "$CCACHE_CONFIGPATH"
+          echo "CCACHE_CONFIGPATH=$CCACHE_CONFIGPATH" >> "$GITHUB_ENV"
+          export CCACHE_CONFIGPATH
+          printf '\ncache_dir = %s\nmax_size = 1G\n' "$HOME/ccache" >> "$CCACHE_CONFIGPATH"
+          ccache --zero-stats
 
       - name: Check JS bundle (zeigt Import-/Syntaxfehler frueh und lesbar)
         run: npx expo export --platform ios
@@ -46,15 +85,22 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath build/App.xcarchive \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" 2>&1 | tee build.log
+
+      - name: Show ccache hits (wie viel wiederverwendet wurde)
+        run: ccache --show-stats
 
       - name: Show errors (nur bei Fehlschlag)
         if: failure()
         run: |
           echo "===== Zeilen mit Fehlern ====="
           grep -n -E "(^|[ :])error:|Error:|Unable to resolve|SyntaxError|ENOENT|not found|Command .* failed" build.log | tail -n 60 || true
+          echo "===== Suche nach Expo-Modulen ====="
+          grep -n -E "Scanning for|scan-modules|expo-modules-macros from" build.log | tail -n 10 || true
           echo "===== Ausgabe der Bundle-Phase ====="
           grep -n -A60 "PhaseScriptExecution Bundle" build.log | head -n 150 || true
 
